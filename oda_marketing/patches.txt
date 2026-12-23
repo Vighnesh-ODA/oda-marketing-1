@@ -9,3 +9,6 @@ oda_marketing.patches.v1_1.rename_workflow_state_in_review
 oda_marketing.patches.v1_1.remove_sharepoint_field
 oda_marketing.patches.v1_2.rename_fields_to_match_labels
 oda_marketing.patches.v1_3.harden_marketing_workflows
+oda_marketing.patches.v1_4.retire_editable_prompts
+oda_marketing.patches.v1_5.use_desk_routes
+oda_marketing.patches.v1_6.multiple_industry_domains

@@ -24,9 +24,7 @@ frappe.ui.form.on("Marketing Settings", {
 			"ai_provider",
 			"ai_api_key_var",
 			"ai_endpoint_var",
-			"ai_model_name",
-			"subagent_meta_prompt",
-			"evaluator_default_prompt"
+			"ai_model_name"
 		];
 		const required_ai_fields = [
 			"ai_copilot_passing_score",
@@ -35,9 +33,7 @@ frappe.ui.form.on("Marketing Settings", {
 			"ai_provider",
 			"ai_api_key_var",
 			"ai_endpoint_var",
-			"ai_model_name",
-			"subagent_meta_prompt",
-			"evaluator_default_prompt"
+			"ai_model_name"
 		];
 		ai_fields.forEach(field => {
 			frm.set_df_property(field, "hidden", enabled ? 0 : 1);

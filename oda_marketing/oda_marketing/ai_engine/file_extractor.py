@@ -51,12 +51,17 @@ def extract_file_content(file_relative_path, doc=None):
 	if not file_relative_path:
 		return ""
 
-	clean_path = str(file_relative_path).strip().split("?")[0]
-	ext = os.path.splitext(clean_path)[1].lower()
-	abs_path = resolve_disk_path(file_relative_path, doc=doc)
+	raw_path = str(file_relative_path).strip()
+	if raw_path.lower().startswith(("http://", "https://")):
+		# Web links are allowed as attachments but are never fetched.
+		return f"[Web Link (content not read): {' '.join(raw_path.split())}]"
 
+	clean_path = raw_path.split("?")[0]
+	ext = os.path.splitext(clean_path)[1].lower()
 	if ext in IMAGE_EXTENSIONS:
 		return f"[Image Attachment: {os.path.basename(clean_path)}]"
+
+	abs_path = resolve_disk_path(file_relative_path, doc=doc)
 
 	if not abs_path:
 		return f"[Attachment: {os.path.basename(clean_path)} (file record unavailable)]"

@@ -38,6 +38,16 @@ def _coerce_str_list(value: Any) -> Any:
     return value
 
 
+class StyleFinding(BaseModel):
+    """One place where the draft departs from ODA's writing style."""
+
+    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
+
+    quote: str = Field(default="", description="Short exact quote from the draft.")
+    issue: str = Field(description="How it departs from ODA's style or tone.")
+    suggestion: str = Field(description="A rewrite or concrete change.")
+
+
 class EvaluationResult(BaseModel):
     """Structured output expected from the Evaluator agent."""
 
@@ -53,6 +63,10 @@ class EvaluationResult(BaseModel):
     )
     key_strengths: list[str] = Field(default_factory=list, description="Short list of strengths.")
     critical_flaws: list[str] = Field(default_factory=list, description="Short list of revision items.")
+    style_findings: list[StyleFinding] = Field(
+        default_factory=list,
+        description="Style and tone mismatches. Leave empty unless the instructions ask for a style check.",
+    )
     actionable_feedback: str = Field(default="", description="Markdown feedback for the content writer.")
 
     @field_validator(
@@ -78,6 +92,11 @@ class EvaluationResult(BaseModel):
     @classmethod
     def _list_before(cls, value: Any) -> Any:
         return _coerce_str_list(value)
+
+    @field_validator("style_findings", mode="before")
+    @classmethod
+    def _style_before(cls, value: Any) -> Any:
+        return [] if value is None else value
 
     @field_validator("actionable_feedback", mode="before")
     @classmethod

@@ -2,7 +2,7 @@
 # For license information, please see license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import getdate, add_days, nowdate
 from frappe.model.workflow import apply_workflow
 from oda_marketing.permissions import get_content_item_permission_query_conditions, has_content_item_permission
@@ -45,27 +45,19 @@ def create_unit_test_users():
 				user.add_roles(u["role"])
 
 
-class TestMarketingOperationsFlow(FrappeTestCase):
+class TestMarketingOperationsFlow(IntegrationTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
 		create_unit_test_users()
 
-	def test_setup_fixtures_preserve_custom_ai_prompts(self):
+	def test_setup_fixtures_preserve_custom_settings(self):
 		settings = frappe.get_single("Marketing Settings")
-		settings.subagent_meta_prompt = "Administrator custom subagent prompt."
-		settings.evaluator_default_prompt = "Administrator custom evaluator prompt."
+		settings.sla_reminder_days_before = 11
 		settings.save(ignore_permissions=True)
 
 		setup_email_templates_and_settings()
 
-		self.assertEqual(
-			frappe.db.get_single_value("Marketing Settings", "subagent_meta_prompt"),
-			"Administrator custom subagent prompt.",
-		)
-		self.assertEqual(
-			frappe.db.get_single_value("Marketing Settings", "evaluator_default_prompt"),
-			"Administrator custom evaluator prompt.",
-		)
+		self.assertEqual(frappe.db.get_single_value("Marketing Settings", "sla_reminder_days_before"), 11)
 
 	def test_strict_role_creation_and_editing_permissions(self):
 		frappe.set_user(TEST_LEAD)
@@ -195,7 +187,7 @@ class TestMarketingOperationsFlow(FrappeTestCase):
 			"title": "GenAI in Oncology",
 			"content_type": "Blog",
 			"description": "Clinical AI decision support",
-			"industry_domain": "HCLS",
+			"industry_domains": [{"industry_domain": "HCLS"}],
 			"content_calendar": cal.name,
 			"planned_publish_date": "2026-09-01",
 			"due_date": "2026-08-25",
@@ -305,7 +297,7 @@ class TestMarketingOperationsFlow(FrappeTestCase):
 			"title": "AI Copilot Resubmit Item",
 			"content_type": "Blog",
 			"description": "Testing AI re-evaluation from In Revision",
-			"industry_domain": "HCLS",
+			"industry_domains": [{"industry_domain": "HCLS"}],
 			"content_calendar": cal.name,
 			"planned_publish_date": "2026-09-01",
 			"due_date": "2026-08-25",

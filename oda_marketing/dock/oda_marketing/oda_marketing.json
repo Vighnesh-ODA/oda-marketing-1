@@ -1,0 +1,22 @@
+{
+ "creation": "2026-12-23 13:00:00.000000",
+ "docstatus": 0,
+ "idx": 0,
+ "modified": "2026-12-23 13:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "standard": 1,
+ "app": "oda_marketing",
+ "doctype": "Dock",
+ "name": "oda_marketing",
+ "items": [
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "megaphone",
+   "link_to": "ODA Marketing",
+   "link_type": "Sidebar",
+   "title": "ODA Marketing"
+  }
+ ]
+}

@@ -41,11 +41,9 @@ class MarketingSettings(Document):
 				"ai_copilot_passing_score",
 				"ai_provider",
 				"ai_model_name",
-				"subagent_meta_prompt",
-				"evaluator_default_prompt"
+				"ai_api_key_var",
+				"ai_endpoint_var",
 			]
-			if getattr(self, "ai_provider", None) != "Custom":
-				ai_mandatory_fields.extend(["ai_api_key_var", "ai_endpoint_var"])
 
 			for field in ai_mandatory_fields:
 				if not getattr(self, field, None):

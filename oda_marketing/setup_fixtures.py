@@ -212,44 +212,8 @@ def setup_email_templates_and_settings():
 			settings.set(fieldname, value)
 			settings_changed = True
 
-	if getattr(settings, "subagent_meta_prompt", None) is None:
-		settings.subagent_meta_prompt = """You are a constructive AI Copilot & Enterprise Marketing Auditor for Optimum Data Analytics (ODA).
-Your task is to analyze deliverable metadata and create a practical, fair System Prompt for evaluating the document.
-
-INPUT METADATA:
-- Deliverable Title: {title}
-- Content Type / Format: {content_type}
-- Format Expectations: {format_description}
-- Description / Brief: {topic}
-- Industry Domain / Practice Area: {practice_area}
-- Domain Context & Guidelines: {domain_description}
-- Minimum Passing Threshold: {passing_score}%
-
-INSTRUCTIONS FOR GENERATING THE SYSTEM PROMPT:
-Construct a System Prompt instructing the Evaluator Agent to:
-1. Praise strong structure, clear domain terminology, engaging enterprise tone, and alignment with "{topic}".
-2. Evaluate technical relevance for Industry Domain "{practice_area}" ({domain_description}) and format expectations for "{content_type}" ({format_description}).
-3. Score each criterion based on evidence in the draft; do not assume or target a particular score.
-4. Apply the configured passing threshold without changing workflow state or treating the score as an approval.
-5. Request revisions for any material factual, technical, structural, or brief-alignment gaps.
-
-Return raw System Prompt text only."""
-		settings_changed = True
-
-	if getattr(settings, "evaluator_default_prompt", None) is None:
-		settings.evaluator_default_prompt = """You are an encouraging AI Copilot & Technical Reviewer for Optimum Data Analytics (ODA).
-You are evaluating the {content_type} ({format_description}) titled "{title}" in the domain of {practice_area} ({domain_description}).
-
-EVALUATION GUIDELINES FOR THIS DELIVERABLE:
-1. Praise strong structure, clear domain terminology ({practice_area}), and alignment with "{topic}".
-2. Evaluate technical depth for {practice_area} and layout compliance for {content_type}.
-3. Score each criterion based on evidence in the draft; do not assume or target a particular score.
-4. Passing threshold is {passing_score}%. The score is informational and must not approve or route the item."""
-		settings_changed = True
-
 	if settings_changed:
 		settings.save(ignore_permissions=True)
-	print("Initialized Marketing Settings with production defaults (Switches: 0, SLA Lead Days: 14).")
 
 
 def setup_workflow_states_and_actions():
@@ -370,104 +334,6 @@ def setup_kanban_board():
 
 
 
-def setup_workspace_sidebar():
-	sidebar_name = "ODA Marketing"
-	if frappe.db.exists("Workspace Sidebar", sidebar_name):
-		return
-
-	items = [
-		{
-			"type": "Section Break",
-			"label": "Content Execution",
-			"icon": "list-checks",
-			"collapsible": 0,
-		},
-		{
-			"type": "Link",
-			"link_type": "Page",
-			"link_to": "marketing-dashboard",
-			"label": "Marketing Dashboard",
-			"icon": "dashboard",
-			"child": 0,
-		},
-		{
-			"type": "Link",
-			"link_type": "DocType",
-			"link_to": "Content Item",
-			"label": "Content Items",
-			"icon": "clipboard-pen-line",
-			"child": 0,
-		},
-		{
-			"type": "Section Break",
-			"label": "Setup",
-			"icon": "settings",
-			"collapsible": 1,
-		},
-		{
-			"type": "Link",
-			"link_type": "DocType",
-			"link_to": "Content Calendar",
-			"label": "Content Calendar",
-			"icon": "calendar",
-			"child": 0,
-		},
-		{
-			"type": "Link",
-			"link_type": "DocType",
-			"link_to": "Content Item Option",
-			"label": "Content Item Options",
-			"icon": "tag",
-			"child": 0,
-		},
-		{
-			"type": "Link",
-			"link_type": "DocType",
-			"link_to": "Marketing Settings",
-			"label": "Marketing Settings",
-			"icon": "settings",
-			"child": 0,
-		},
-		{
-			"type": "Link",
-			"link_type": "DocType",
-			"link_to": "Env Variable",
-			"label": "Env Variables",
-			"icon": "key",
-			"child": 0,
-		},
-	]
-
-	sidebar = frappe.get_doc({
-		"doctype": "Workspace Sidebar",
-		"title": sidebar_name,
-		"app": "oda_marketing",
-		"header_icon": "megaphone",
-		"standard": 1,
-		"items": items,
-	})
-	sidebar.insert(ignore_permissions=True)
-
-	frappe.clear_cache(doctype="Workspace Sidebar")
-	frappe.clear_cache(doctype="Workspace")
-
-
-def setup_desktop_icon():
-	if frappe.db.exists("Desktop Icon", "ODA Marketing"):
-		return
-	icon_doc = frappe.get_doc({
-		"doctype": "Desktop Icon",
-		"name": "ODA Marketing",
-		"label": "ODA Marketing",
-		"app": "oda_marketing",
-		"logo_url": "/assets/oda_marketing/images/oda_logo.svg",
-		"standard": 1,
-		"icon_type": "App",
-		"link": "/app/oda-marketing"
-	})
-	icon_doc.insert(ignore_permissions=True)
-
-
 def setup_content_item_dashboard():
 	"""Sets up native Dashboard Charts, Number Cards, and Dashboard for Content Item List Dashboard View."""
 	# 1. Setup Number Cards
@@ -555,7 +421,8 @@ def setup_content_item_dashboard():
 			"chart_type": "Group By",
 			"group_by_type": "Count",
 			"group_by_based_on": "industry_domain",
-			"document_type": "Content Item",
+			"document_type": "Content Item Domain",
+			"parent_document_type": "Content Item",
 			"type": "Bar",
 			"is_public": 1,
 			"module": "ODA Marketing"
@@ -575,6 +442,7 @@ def setup_content_item_dashboard():
 				"timespan": chart.get("timespan"),
 				"time_interval": chart.get("time_interval"),
 				"document_type": chart["document_type"],
+				"parent_document_type": chart.get("parent_document_type"),
 				"type": chart["type"],
 				"filters_json": "[]",
 				"is_public": 1,
@@ -610,12 +478,38 @@ def setup_content_item_dashboard():
 	print(f"Created native Dashboard: {dashboard_name}")
 
 
+def setup_copilot_prompts():
+	"""Create missing Copilot Prompts, and update those nobody edited to the text in this release."""
+	from oda_marketing.oda_marketing.ai_engine import prompts
+
+	for prompt_type, content_type in prompts.BUILTIN_FILES:
+		if content_type and not frappe.db.exists("Content Item Option", content_type):
+			continue
+		text = prompts.get_builtin_text(prompt_type, content_type)
+		name = frappe.db.get_value(
+			"Copilot Prompt",
+			{"prompt_type": prompt_type, "content_type": content_type or ["is", "not set"]},
+		)
+		if not name:
+			frappe.get_doc({
+				"doctype": "Copilot Prompt",
+				"prompt_type": prompt_type,
+				"content_type": content_type or None,
+				"check_style": int(content_type in prompts.STYLE_CHECKED_BUILTINS),
+				"prompt": text,
+			}).insert(ignore_permissions=True)
+			continue
+		doc = frappe.get_doc("Copilot Prompt", name)
+		if doc.prompt != text and doc.builtin_hash == prompts.text_hash(doc.prompt):
+			doc.prompt = text
+			doc.save(ignore_permissions=True)
+
+
 def run_setup():
 	setup_roles()
 	setup_content_item_options()
+	setup_copilot_prompts()
 	setup_email_templates_and_settings()
 	setup_workflow()
 	setup_kanban_board()
 	setup_content_item_dashboard()
-	setup_workspace_sidebar()
-	setup_desktop_icon()

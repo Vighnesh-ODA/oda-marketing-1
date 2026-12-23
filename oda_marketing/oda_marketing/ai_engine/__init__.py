@@ -3,6 +3,6 @@
 
 """
 AI Copilot Engine Module for ODA Marketing.
-Provides dynamic subagent prompt generation, multi-provider LLM integration (Azure APIM, OpenAI, Gemini, Claude),
-file text extraction, realtime streaming updates, and 90% score gatekeeping.
+Provides evaluator prompts editable in the Desk, multi-provider LLM integration (Azure APIM, OpenAI, Anthropic),
+file text extraction, ODA style checks and realtime progress. Scores are informational only.
 """

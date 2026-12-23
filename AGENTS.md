@@ -16,4 +16,4 @@
 - Always maintain fallback heuristics to gracefully handle timeouts or external network failures.
 
 ## 4. Memory Maintenance
-- Any agent making architectural, schema, or functional changes **must** update the files in `memory/` and the root `FLOW_DIAGRAM.txt`.
+- Any agent making architectural, schema, or functional changes **must** update the files in `.memory/` and the root `FLOW_DIAGRAM.txt`.

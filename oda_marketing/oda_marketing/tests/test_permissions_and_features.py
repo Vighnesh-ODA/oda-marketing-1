@@ -2,7 +2,7 @@
 # For license information, please see license.txt
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from oda_marketing.oda_marketing.doctype.content_item.content_item import (
 	get_reviewer_users,
 	get_assigned_to_users,
@@ -18,7 +18,7 @@ import io
 import os
 
 
-class TestPermissionsAndFeatures(FrappeTestCase):
+class TestPermissionsAndFeatures(IntegrationTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
 		# Create test calendar if not exists

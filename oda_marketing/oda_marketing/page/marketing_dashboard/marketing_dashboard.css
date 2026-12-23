@@ -83,7 +83,7 @@
 	letter-spacing: 0.2px;
 }
 
-.btn-reset {
+.dashboard-reset-btn {
 	font-size: 11px;
 	font-weight: 600;
 	color: var(--text-color, #475569);
@@ -97,7 +97,7 @@
 	transition: all 0.15s ease;
 }
 
-.btn-reset:hover {
+.dashboard-reset-btn:hover {
 	background: var(--bg-color, #F1F5F9);
 	color: var(--text-color, #0F172A);
 	border-color: var(--text-muted, #94A3B8);
@@ -116,7 +116,7 @@
 	gap: 5px;
 }
 
-.filter-label {
+.marketing-dashboard-wrapper .filter-label {
 	font-size: 11px;
 	font-weight: 600;
 	color: var(--text-muted, #64748B);
@@ -127,7 +127,7 @@
 	gap: 6px;
 }
 
-.filter-label svg {
+.marketing-dashboard-wrapper .filter-label svg {
 	color: #4F46E5;
 	flex-shrink: 0;
 }
@@ -307,18 +307,18 @@
 	margin-top: 2px;
 }
 
-.chart-container {
+.marketing-dashboard-wrapper .chart-container {
 	min-height: 280px;
 	width: 100%;
 	position: relative;
 	overflow: visible;
 }
 
-.chart-container .frappe-chart {
+.marketing-dashboard-wrapper .chart-container .frappe-chart {
 	width: 100%;
 }
 
-.chart-container svg {
+.marketing-dashboard-wrapper .chart-container svg {
 	width: 100% !important;
 	max-width: 100% !important;
 	overflow: visible !important;

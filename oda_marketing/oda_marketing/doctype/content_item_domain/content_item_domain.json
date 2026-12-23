@@ -1,0 +1,32 @@
+{
+ "actions": [],
+ "creation": "2026-12-23 15:00:00",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "industry_domain"
+ ],
+ "fields": [
+  {
+   "fieldname": "industry_domain",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Industry Domain",
+   "options": "Content Item Option",
+   "reqd": 1,
+   "search_index": 1,
+   "link_filters": "[[\"Content Item Option\", \"option_type\", \"=\", \"Industry Domain\"], [\"Content Item Option\", \"is_active\", \"=\", 1]]"
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-23 15:00:00",
+ "modified_by": "Administrator",
+ "module": "ODA Marketing",
+ "name": "Content Item Domain",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

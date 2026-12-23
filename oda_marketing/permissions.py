@@ -59,21 +59,23 @@ def get_content_item_permission_query_conditions(user=None):
 	except Exception:
 		roles = []
 
-	if user == "Administrator" or "System Manager" in roles or "Marketing Lead" in roles or user_lower == publisher_lower:
+	if user == "Administrator" or "System Manager" in roles or "Marketing Lead" in roles:
 		return ""
 
 	user_esc = safe_escape(user_lower)
+	# The default publisher sees every Approved/Published item; a format publisher sees only their formats.
+	publisher_scope = "1 = 1" if user_lower and user_lower == publisher_lower else f"""EXISTS (
+				SELECT 1 FROM `tabContent Item Option`
+				WHERE `tabContent Item Option`.name = `tabContent Item`.content_type
+				AND LOWER(`tabContent Item Option`.default_publisher) = {user_esc}
+			)"""
 	# Non-leads can ONLY see items assigned to them or where they are the reviewer, AND only once moved out of 'Planned' state
 	return f"""(
 		(LOWER(`tabContent Item`.assigned_to) = {user_esc} AND IFNULL(`tabContent Item`.workflow_state, 'Planned') != 'Planned')
 		OR (LOWER(`tabContent Item`.reviewer_technical) = {user_esc} AND IFNULL(`tabContent Item`.workflow_state, 'Planned') != 'Planned')
 		OR (
 			IFNULL(`tabContent Item`.workflow_state, 'Planned') IN ('Approved', 'Published')
-			AND EXISTS (
-				SELECT 1 FROM `tabContent Item Option`
-				WHERE `tabContent Item Option`.name = `tabContent Item`.content_type
-				AND LOWER(`tabContent Item Option`.default_publisher) = {user_esc}
-			)
+			AND {publisher_scope}
 		)
 	)"""
 
@@ -83,15 +85,13 @@ def has_content_item_permission(doc, ptype="read", user=None):
 		user = getattr(getattr(frappe, "session", None), "user", None) or "Administrator"
 
 	user_lower = (user or "").lower()
-	publisher = get_default_publisher()
-	publisher_lower = (publisher or "").lower()
 
 	try:
 		roles = frappe.get_roles(user)
 	except Exception:
 		roles = []
 
-	is_lead = user == "Administrator" or "System Manager" in roles or "Marketing Lead" in roles or user_lower == publisher_lower
+	is_lead = user == "Administrator" or "System Manager" in roles or "Marketing Lead" in roles
 
 	if is_lead:
 		return True
@@ -126,3 +126,13 @@ def has_content_item_permission(doc, ptype="read", user=None):
 def validate_user_marketing_roles(doc, method=None):
 	"""No-op: Users can hold Marketing Lead, Technical Reviewer, or multiple roles simultaneously."""
 	pass
+
+
+def get_content_item_domain_permission_query_conditions(user=None):
+	"""Domain rows (used by the "Content Items by Domain" chart) follow the visibility of their item."""
+	conditions = get_content_item_permission_query_conditions(user)
+	if not conditions:
+		return ""
+	return f"""`tabContent Item Domain`.parent IN (
+		SELECT `tabContent Item`.name FROM `tabContent Item` WHERE {conditions}
+	)"""

@@ -4,12 +4,17 @@ authors = [
     { name = "Optimum Data Analytics", email = "info@optimumdataanalytics.com"}
 ]
 description = "Agentic marketing operations platform for ODA"
-requires-python = ">=3.10"
+requires-python = ">=3.14,<3.15"
 readme = "README.md"
 dynamic = ["version"]
 dependencies = [
     # "frappe~=16.0.0" # Installed and managed by bench.
+    "pypdf>=3.0.0",
+    "pydantic-ai-slim[openai,anthropic]==2.66.0",
 ]
+
+[tool.bench.frappe-dependencies]
+frappe = ">=16.68.0,<17.0.0"
 
 [build-system]
 requires = ["flit_core >=3.4,<4"]

@@ -3,7 +3,7 @@
 
 import frappe
 from frappe.model.workflow import apply_workflow
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from oda_marketing.tests.test_demo_script import (
 	TEST_LEAD,
 	TEST_REVIEWER,
@@ -12,7 +12,7 @@ from oda_marketing.tests.test_demo_script import (
 )
 
 
-class TestContentCalendar(FrappeTestCase):
+class TestContentCalendar(IntegrationTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
 		create_unit_test_users()
@@ -49,7 +49,7 @@ class TestContentCalendar(FrappeTestCase):
 			"title": "Q4 Strategy Blog",
 			"content_type": "Blog",
 			"description": "Q4 Cloud Strategy Briefing",
-			"industry_domain": "Cross-domain",
+			"industry_domains": [{"industry_domain": "Cross-domain"}],
 			"content_calendar": calendar.name,
 			"planned_publish_date": "2026-10-15",
 			"due_date": "2026-10-10",
@@ -75,7 +75,7 @@ class TestContentCalendar(FrappeTestCase):
 			"title": "Workflow Test Item",
 			"content_type": "Blog",
 			"description": "Workflow test topic",
-			"industry_domain": "Fintech",
+			"industry_domains": [{"industry_domain": "Fintech"}],
 			"content_calendar": cal_name,
 			"planned_publish_date": "2026-11-01",
 			"due_date": "2026-10-25",

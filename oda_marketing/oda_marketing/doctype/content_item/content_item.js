@@ -22,6 +22,90 @@ function queueCopilotReview(frm, method, args, message) {
 	});
 }
 
+// Non-leads cannot read the AI fields. The server sends them their own reviews in __onload.
+function get_review_count(frm, review_type) {
+	const own_count = (frm.doc.__onload || {}).copilot_review_count;
+	if (own_count !== undefined) return own_count;
+	return (frm.doc.ai_reviews || []).filter(r => r.review_type === review_type).length;
+}
+
+const COPILOT_REPORT_CSS = `
+.copilot-report { border: 1px solid var(--border-color); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
+.copilot-report-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.copilot-report-score { font-size: 28px; font-weight: 700; line-height: 1.1; }
+.copilot-report-who { font-weight: 600; }
+.copilot-report-meta { color: var(--text-muted); font-size: 12px; }
+.copilot-report-bars { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 20px; margin-top: 14px; }
+.copilot-report-bar-label { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
+.copilot-report-track { height: 6px; border-radius: 3px; background: var(--gray-200); overflow: hidden; }
+.copilot-report-track > div { height: 100%; border-radius: 3px; }
+.copilot-report-section { margin-top: 18px; padding-left: 12px; border-left: 3px solid var(--border-color); overflow-wrap: anywhere; }
+.copilot-report-title { font-weight: 600; font-size: 14px; margin-bottom: 6px; }
+.copilot-report-section h5 { font-size: 13px; font-weight: 600; margin: 12px 0 4px; }
+.copilot-report-section ul, .copilot-report-section ol { padding-left: 20px; margin-bottom: 8px; }
+.copilot-report-section li { margin-bottom: 4px; }
+.copilot-report-section li > p, .copilot-report-section p:last-child { margin-bottom: 0; }
+.copilot-report-section table { width: 100%; margin-bottom: 8px; }
+.copilot-report-section td, .copilot-report-section th { border: 1px solid var(--border-color); padding: 4px 8px; }
+`;
+
+// report comes from build_report in ai_engine/feedback_view.py, which sanitises each section's html.
+function copilot_report_html(report) {
+	const esc = (value) => frappe.utils.escape_html(String(value ?? ""));
+	const color = (value) => `var(--${value >= (report.threshold || 80) ? "green" : value >= 50 ? "orange" : "red"}-500)`;
+	const has_score = report.score !== null && report.score !== undefined;
+	const who = { Writer: __("Writer Review"), Reviewer: __("Reviewer Review") }[report.review_type];
+
+	const bars = (report.sub_scores || []).map(({ label, value }) => `
+		<div>
+			<div class="copilot-report-bar-label"><span>${esc(__(label))}</span><b>${esc(value)}%</b></div>
+			<div class="copilot-report-track"><div style="width: ${Number(value)}%; background: ${color(value)};"></div></div>
+		</div>`).join("");
+	const sections = (report.sections || []).map(({ title, tone, html }) => `
+		<div class="copilot-report-section" style="border-left-color: var(--${esc(tone)}-500);">
+			${title ? `<div class="copilot-report-title">${esc(__(title))}</div>` : ""}
+			${html}
+		</div>`).join("");
+
+	return `
+		<div class="copilot-report">
+			<div class="copilot-report-head">
+				${has_score ? `<span class="copilot-report-score" style="color: ${color(report.score)};">${esc(Math.round(report.score))}%</span>` : ""}
+				${report.verdict ? `<span class="indicator-pill ${report.verdict === "Passed" ? "green" : "orange"}">${esc(__(report.verdict))}</span>` : ""}
+				<div>
+					${who ? `<div class="copilot-report-who">${who}</div>` : ""}
+					<div class="copilot-report-meta">
+						${[
+							report.threshold ? __("Passing score {0}%", [esc(report.threshold)]) : "",
+							report.reviewed_on ? esc(frappe.datetime.str_to_user(report.reviewed_on)) : ""
+						].filter(Boolean).join(" · ")}
+					</div>
+				</div>
+			</div>
+			${bars ? `<div class="copilot-report-bars">${bars}</div>` : ""}
+			${sections}
+		</div>`;
+}
+
+function render_copilot_feedback(frm) {
+	const field = frm.fields_dict.copilot_feedback_html;
+	if (!field) return;
+	const reports = (frm.doc.__onload || {}).copilot_reports || [];
+	frm.set_df_property("copilot_feedback_html", "hidden", reports.length ? 0 : 1);
+	frappe.dom.set_style(COPILOT_REPORT_CSS, "copilot-report-style");
+	field.$wrapper.html(reports.map(copilot_report_html).join(""));
+}
+
+// Review history: show the formatted report instead of its Markdown source.
+frappe.ui.form.on("Content Item AI Review", {
+	form_render(frm, cdt, cdn) {
+		const report = ((frm.doc.__onload || {}).copilot_history || {})[cdn];
+		const grid_row = frm.fields_dict.ai_reviews.grid.grid_rows_by_docname[cdn];
+		const field = grid_row && grid_row.grid_form && grid_row.grid_form.fields_dict.feedback;
+		if (report && field) field.$wrapper.html(copilot_report_html(report));
+	}
+});
+
 frappe.ui.form.on("Content Item", {
 	setup(frm) {
 		frm.set_query("content_type", function() {
@@ -33,7 +117,7 @@ frappe.ui.form.on("Content Item", {
 			};
 		});
 
-		frm.set_query("industry_domain", function() {
+		frm.set_query("industry_domains", function() {
 			return {
 				filters: {
 					option_type: "Industry Domain",
@@ -101,6 +185,7 @@ frappe.ui.form.on("Content Item", {
 					frm.set_df_property("ai_section", "hidden", 1);
 					frm.set_df_property("ai_score", "hidden", 1);
 					frm.set_df_property("ai_review_status", "hidden", 1);
+					frm.set_df_property("copilot_feedback_html", "hidden", 1);
 					frm.set_df_property("writer_copilot_feedback", "hidden", 1);
 					frm.set_df_property("reviewer_copilot_feedback", "hidden", 1);
 					frm.set_df_property("ai_reviews", "hidden", 1);
@@ -108,7 +193,6 @@ frappe.ui.form.on("Content Item", {
 				}
 
 				frm.set_df_property("ai_section", "hidden", 0);
-				frm.set_df_property("ai_score", "hidden", 0);
 				frm.set_df_property("ai_review_status", "hidden", 0);
 
 				const currentUser = (frappe.session.user || "").toLowerCase();
@@ -127,11 +211,11 @@ frappe.ui.form.on("Content Item", {
 				if (!hasDraft || activeReview) return;
 
 				const writerStates = ["Briefed", "In Progress", "In Revision"];
-				const writerReviews = (frm.doc.ai_reviews || []).filter(r => r.review_type === "Writer");
+				const writerReviewCount = get_review_count(frm, "Writer");
 				if (
 					writerStates.includes(frm.doc.workflow_state) &&
 					(isWriter || isLead) &&
-					writerReviews.length < maxWriterReviews
+					writerReviewCount < maxWriterReviews
 				) {
 					frm.add_custom_button(__("Run AI Copilot Review"), function() {
 						queueCopilotReview(
@@ -143,11 +227,11 @@ frappe.ui.form.on("Content Item", {
 					}, __("Copilot"));
 				}
 
-				const reviewerReviews = (frm.doc.ai_reviews || []).filter(r => r.review_type === "Reviewer");
+				const reviewerReviewCount = get_review_count(frm, "Reviewer");
 				if (
 					(frm.doc.workflow_state === "In Review") &&
 					(isReviewer || isLead) &&
-					reviewerReviews.length < maxReviewerReviews
+					reviewerReviewCount < maxReviewerReviews
 				) {
 					frm.add_custom_button(__("Run Copilot Review (Reviewer)"), function() {
 						const dialog = new frappe.ui.Dialog({
@@ -180,45 +264,22 @@ frappe.ui.form.on("Content Item", {
 	apply_role_field_permissions(frm) {
 		const current_user = (frappe.session.user || "").toLowerCase();
 		const doc_assigned = (frm.doc.assigned_to || "").toLowerCase();
-		const doc_reviewer = (frm.doc.reviewer_technical || "").toLowerCase();
 
 		const is_doc_writer = (current_user === doc_assigned);
-		const is_doc_reviewer = (current_user === doc_reviewer);
 		const is_global_lead = frappe.user.has_role("Marketing Lead") || frappe.user.has_role("System Manager") || frappe.session.user === "Administrator";
 		const is_lead = is_global_lead && !is_doc_writer;
 
-		if (!is_lead) {
-			const metadata_fields = [
-				"title", "content_type", "description", "industry_domain",
-				"content_calendar", "planned_publish_date", "due_date", "assigned_to",
-				"reviewer_technical", "published_url", "risk_flag"
-			];
-			metadata_fields.forEach(field => frm.set_df_property(field, "read_only", 1));
+		// The server decides what is editable and enforces it on save (see EDITABLE_FIELDS).
+		const editable = (frm.doc.__onload || {}).editable_fields;
+		if (!is_lead && Array.isArray(editable)) {
+			[
+				"title", "content_type", "description", "industry_domains", "content_calendar",
+				"planned_publish_date", "due_date", "assigned_to", "reviewer_technical",
+				"reminder_1_days_before", "reminder_2_days_before", "risk_flag", "published_url",
+				"content_file_1", "content_file_2", "content_file_3", "notes", "revision_feedback_notes"
+			].forEach(field => frm.set_df_property(field, "read_only", editable.includes(field) ? 0 : 1));
 		}
-
-		// Writer read-only enforcement before In Progress state
-		const is_before_inprogress = ["Planned", "Briefed"].includes(frm.doc.workflow_state);
-
-		if (is_doc_writer && !is_lead) {
-			// Effective role is Writer on this document
-			frm.set_df_property("content_file_1", "read_only", is_before_inprogress ? 1 : 0);
-			frm.set_df_property("content_file_2", "read_only", is_before_inprogress ? 1 : 0);
-			frm.set_df_property("content_file_3", "read_only", is_before_inprogress ? 1 : 0);
-			frm.set_df_property("notes", "read_only", is_before_inprogress ? 1 : 0);
-			frm.set_df_property("revision_feedback_notes", "read_only", 1);
-
-			// Strictly hide Reviewer Instructions from Writer
-			frm.set_df_property("reviewer_copilot_instructions", "hidden", 1);
-		} else if (is_doc_reviewer && !is_lead) {
-			// Effective role is Reviewer on this document
-			frm.set_df_property("content_file_1", "read_only", 1);
-			frm.set_df_property("content_file_2", "read_only", 1);
-			frm.set_df_property("content_file_3", "read_only", 1);
-			frm.set_df_property("notes", "read_only", 1);
-			frm.set_df_property("revision_feedback_notes", "read_only", 0);
-			frm.set_df_property("reviewer_copilot_instructions", "read_only", frm.doc.workflow_state === "In Review" ? 0 : 1);
-			frm.set_df_property("reviewer_copilot_instructions", "hidden", (frm.doc.reviewer_copilot_instructions || frm.doc.workflow_state === "In Review") ? 0 : 1);
-		} else if (is_lead) {
+		if (is_lead) {
 			frm.set_df_property("reviewer_copilot_instructions", "hidden", frm.doc.reviewer_copilot_instructions ? 0 : 1);
 		}
 
@@ -227,57 +288,23 @@ frappe.ui.form.on("Content Item", {
 			frm.set_df_property("revision_feedback_notes", "reqd", 1);
 		}
 
-		// Hidden for all users on form view (viewable in Marketing Settings)
+		// Hidden for all users on form view (prompts are maintained in Copilot Prompt)
 		frm.set_df_property("ai_generated_prompt", "hidden", 1);
 
 		// Always keep AI reviews table grid read-only to prevent user edits
 		frm.set_df_property("ai_reviews", "read_only", 1);
 
-		const writer_reviews = (frm.doc.ai_reviews || []).filter(r => r.review_type === "Writer");
-		const reviewer_reviews = (frm.doc.ai_reviews || []).filter(r => r.review_type === "Reviewer");
-
-		if (is_doc_reviewer && !is_lead) {
-			// Reviewer sees ONLY Reviewer feedback & Reviewer reviews; STRICTLY HIDE Writer feedback
-			frm.set_df_property("reviewer_copilot_feedback", "hidden", (frm.doc.reviewer_copilot_feedback || reviewer_reviews.length > 0) ? 0 : 1);
-			frm.set_df_property("writer_copilot_feedback", "hidden", 1);
-			frm.set_df_property("ai_reviews", "hidden", (reviewer_reviews.length > 0) ? 0 : 1);
-
-			if (reviewer_reviews.length > 0) {
-				frm.set_value("ai_score", reviewer_reviews[reviewer_reviews.length - 1].score);
-			}
-		} else if (!is_lead) {
-			// Writer sees ONLY Writer feedback & Writer reviews; STRICTLY HIDE Reviewer feedback & instructions
-			frm.set_df_property("writer_copilot_feedback", "hidden", (frm.doc.writer_copilot_feedback || writer_reviews.length > 0) ? 0 : 1);
-			frm.set_df_property("reviewer_copilot_feedback", "hidden", 1);
-			frm.set_df_property("ai_reviews", "hidden", (writer_reviews.length > 0) ? 0 : 1);
-
-			if (writer_reviews.length > 0) {
-				frm.set_value("ai_score", writer_reviews[writer_reviews.length - 1].score);
-			}
-		} else if (is_lead) {
-			// Lead sees BOTH Writer and Reviewer feedback
-			frm.set_df_property("writer_copilot_feedback", "hidden", (frm.doc.writer_copilot_feedback) ? 0 : 1);
-			frm.set_df_property("reviewer_copilot_feedback", "hidden", (frm.doc.reviewer_copilot_feedback) ? 0 : 1);
+		if (is_lead) {
+			// A Lead also sees the history. The latest reports are drawn by render_copilot_feedback.
 			frm.set_df_property("ai_reviews", "hidden", (frm.doc.ai_reviews && frm.doc.ai_reviews.length > 0) ? 0 : 1);
+		} else {
+			// Includes a Lead who is this item's writer: they see only their own feedback panel
+			["ai_score", "ai_reviews", "reviewer_copilot_instructions"]
+				.forEach(field => frm.set_df_property(field, "hidden", 1));
 		}
-
-		// Filter child grid rows rendered on the form so Writer sees Writer rows and Reviewer sees Reviewer rows
-		if (frm.fields_dict.ai_reviews && frm.fields_dict.ai_reviews.grid) {
-			const grid = frm.fields_dict.ai_reviews.grid;
-			grid.grid_rows.forEach(row => {
-				if (!is_lead) {
-					if (is_doc_reviewer && row.doc.review_type !== "Reviewer") {
-						row.wrapper.hide();
-					} else if (!is_doc_reviewer && row.doc.review_type !== "Writer") {
-						row.wrapper.hide();
-					} else {
-						row.wrapper.show();
-					}
-				} else {
-					row.wrapper.show();
-				}
-			});
-		}
+		// These hold the Markdown source of the reports.
+		["writer_copilot_feedback", "reviewer_copilot_feedback"].forEach(field => frm.set_df_property(field, "hidden", 1));
+		render_copilot_feedback(frm);
 
 		frm.refresh_field("ai_score");
 		frm.refresh_field("ai_review_status");

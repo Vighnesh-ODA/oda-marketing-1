@@ -21,7 +21,8 @@ and `reviewer_technical`, not separate database roles.
   keeps `status` synchronized with `workflow_state`.
 - The hourly scheduler recalculates overdue flags and sends deduplicated due-date
   reminders and overdue emails during configured business hours.
-- The AI Copilot runs asynchronously through prompt generation and evaluation.
+- The AI Copilot runs asynchronously with prompts editable in the Desk and, for blogs, an
+  ODA style and tone check.
   `Not Started`, `Queued`, `In Progress`, `Completed`, and `Failed` are informational
   review statuses; a score never blocks or changes workflow state.
 - Attachments are resolved through Frappe File records under site file storage and
@@ -36,13 +37,22 @@ Configure the provider, endpoint, model, and API-key/endpoint variable names in
 DocType read permission. Supported live clients are OpenAI-compatible endpoints
 (including configured APIM/NVIDIA NIM endpoints) and Anthropic. Both send
 `Authorization: Bearer <key>` and `api-key: <key>`. Unsupported providers fail
-explicitly; prompt generation has a deterministic fallback for network/provider
-errors.
+explicitly, and a missing key or endpoint never falls back to another vendor.
+
+## Prompts and style references
+
+Marketing Leads edit the system prompts under **Setup > Copilot Prompts**; no new image, restart or code
+change is needed. Each format can have its own evaluation criteria. Edits live in the site database, so
+they survive a new Docker image. The files in `ai_engine/prompts/` are only the built-in starting text:
+`bench migrate` creates missing prompts and updates ones nobody edited, never edited ones. Each review
+stores the prompt it used. For the style check, a Marketing Lead adds published, human-written posts
+as **ODA Style Reference** records and ticks *Use as Style Example*. The newest three are sent to the
+configured AI provider with each review of that format. Without any, the report says style was not checked.
 
 ## Install and migrate
 
 ```bash
-bench get-app https://github.com/OptimumDataAnalytics/oda_marketing.git --branch main
+bench get-app https://github.com/kunal07ODA/oda-marketing --branch stage
 bench --site marketing.localhost install-app oda_marketing
 bench --site marketing.localhost migrate
 bench build
@@ -68,6 +78,8 @@ bench --site marketing.localhost run-tests --module oda_marketing.tests.test_dem
 bench --site marketing.localhost run-tests --module oda_marketing.oda_marketing.tests.test_permissions_and_features
 bench --site marketing.localhost run-tests --module oda_marketing.oda_marketing.tests.test_ai_agent
 bench --site marketing.localhost run-tests --module oda_marketing.oda_marketing.tests.test_content_item_sla
+bench --site marketing.localhost run-tests --module oda_marketing.oda_marketing.tests.test_content_item_guards
+bench --site marketing.localhost run-tests --module oda_marketing.oda_marketing.tests.test_ai_prompts_and_style
 ```
 
 Database tests use Frappe test transactions and generated identities. Do not add
@@ -79,11 +91,8 @@ site-wide deletes or explicit commits to test setup.
 - [State and AI flow diagram](./FLOW_DIAGRAM.txt)
 - [Dashboard guide](./MARKETING_DASHBOARD_GUIDE.md)
 - [Development guide](./development-guide.md)
-- [Project overview memory](./memory/PROJECT_OVERVIEW.md)
-- [Workflow and permissions memory](./memory/WORKFLOW_AND_PERMISSIONS.md)
-- [AI Copilot memory](./memory/AI_COPILOT_ENGINE.md)
-- [Testing and troubleshooting memory](./memory/TESTING_AND_TROUBLESHOOTING.md)
-- [Maintenance instructions](./memory/MAINTENANCE_INSTRUCTIONS.md)
+- [Agent memory](./.memory/README.md) and [known gaps](./.memory/GAPS.md)
+- [Agent working rules](./instructions/WORKING_RULES.md) and [plan](./instructions/PLAN.md)
 
 ## License
 

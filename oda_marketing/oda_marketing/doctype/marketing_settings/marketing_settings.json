@@ -29,9 +29,7 @@
   "ai_provider",
   "ai_api_key_var",
   "ai_endpoint_var",
-  "ai_model_name",
-  "subagent_meta_prompt",
-  "evaluator_default_prompt"
+  "ai_model_name"
  ],
  "fields": [
   {
@@ -134,7 +132,7 @@
   {
    "fieldname": "ai_copilot_section",
    "fieldtype": "Section Break",
-   "label": "Marketing Copilot AI Configuration & Prompt Templates"
+   "label": "Marketing Copilot AI Configuration"
   },
   {
    "default": "0",
@@ -173,7 +171,7 @@
    "fieldtype": "Select",
    "label": "AI LLM Provider / Architecture",
    "mandatory_depends_on": "eval:doc.enable_ai_copilot",
-   "options": "APIM Gateway\nOpenAI\nAnthropic\nCustom"
+   "options": "APIM Gateway\nOpenAI\nAnthropic"
   },
   {
    "depends_on": "eval:doc.enable_ai_copilot",
@@ -198,27 +196,13 @@
    "fieldtype": "Data",
    "label": "Model Name (e.g. gpt-4o, gemini-1.5-pro)",
    "mandatory_depends_on": "eval:doc.enable_ai_copilot"
-  },
-  {
-   "depends_on": "eval:doc.enable_ai_copilot",
-   "fieldname": "subagent_meta_prompt",
-   "fieldtype": "Code",
-   "label": "Subagent Meta-Prompt Template (Prompt Generator)",
-   "mandatory_depends_on": "eval:doc.enable_ai_copilot"
-  },
-  {
-   "depends_on": "eval:doc.enable_ai_copilot",
-   "fieldname": "evaluator_default_prompt",
-   "fieldtype": "Code",
-   "label": "Default Evaluator Base Prompt / Rubric Template",
-   "mandatory_depends_on": "eval:doc.enable_ai_copilot"
   }
  ],
  "icon": "settings",
  "idx": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-08-05 18:00:00",
+ "modified": "2026-12-23 12:00:00",
  "modified_by": "Administrator",
  "module": "ODA Marketing",
  "name": "Marketing Settings",

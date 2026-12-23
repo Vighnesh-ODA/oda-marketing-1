@@ -1,80 +1,103 @@
 {
-    "app": "oda_marketing",
-    "charts": [],
-    "content": "[{\"type\":\"header\",\"data\":{\"text\":\"ODA Marketing Operations\",\"level\":3}},{\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Marketing Dashboard\"}},{\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Content Item\"}},{\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Content Calendar\"}},{\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Content Item Option\"}},{\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Marketing Settings\"}},{\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Env Variable\"}}]",
-    "creation": "2026-08-04 18:50:00",
-    "docstatus": 0,
-    "doctype": "Workspace",
-    "for_user": "",
-    "icon": "megaphone",
-    "indicator_color": "",
-    "is_hidden": 0,
-    "label": "ODA Marketing",
-    "links": [],
-    "modified": "2026-08-14 14:30:00",
-    "modified_by": "Administrator",
-    "module": "ODA Marketing",
-    "name": "ODA Marketing",
-    "number_cards": [],
-    "owner": "Administrator",
-    "parent_page": "",
-    "public": 1,
-    "quick_lists": [],
-    "roles": [
-        {"role": "System Manager"},
-        {"role": "Marketing Lead"},
-        {"role": "All"}
-    ],
-    "sequence_id": 1,
-    "shortcuts": [
-        {
-            "color": "Grey",
-            "doc_view": "Page",
-            "icon": "dashboard",
-            "label": "Marketing Dashboard",
-            "link_to": "marketing-dashboard",
-            "type": "Page"
-        },
-        {
-            "color": "Grey",
-            "doc_view": "List",
-            "icon": "clipboard-pen-line",
-            "label": "Content Items",
-            "link_to": "Content Item",
-            "type": "DocType"
-        },
-        {
-            "color": "Grey",
-            "doc_view": "List",
-            "icon": "calendar",
-            "label": "Content Calendar",
-            "link_to": "Content Calendar",
-            "type": "DocType"
-        },
-        {
-            "color": "Grey",
-            "doc_view": "List",
-            "icon": "tag",
-            "label": "Content Item Options",
-            "link_to": "Content Item Option",
-            "type": "DocType"
-        },
-        {
-            "color": "Grey",
-            "doc_view": "Form",
-            "icon": "settings",
-            "label": "Marketing Settings",
-            "link_to": "Marketing Settings",
-            "type": "DocType"
-        },
-        {
-            "color": "Grey",
-            "doc_view": "List",
-            "icon": "key",
-            "label": "Env Variable",
-            "link_to": "Env Variable",
-            "type": "DocType"
-        }
-    ],
-    "title": "ODA Marketing"
+ "charts": [],
+ "content": "[{\"id\":\"oda_header\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>ODA Marketing Operations</b></span>\",\"col\":12}},{\"id\":\"oda_shortcut_1\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Marketing Dashboard\",\"col\":3}},{\"id\":\"oda_shortcut_2\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Content Items\",\"col\":3}},{\"id\":\"oda_shortcut_3\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Content Calendar\",\"col\":3}},{\"id\":\"oda_shortcut_4\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Content Item Options\",\"col\":3}},{\"id\":\"oda_shortcut_5\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Copilot Prompts\",\"col\":3}},{\"id\":\"oda_shortcut_6\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"ODA Style References\",\"col\":3}},{\"id\":\"oda_shortcut_7\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Marketing Settings\",\"col\":3}},{\"id\":\"oda_shortcut_8\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Env Variables\",\"col\":3}}]",
+ "creation": "2026-08-04 18:50:00",
+ "docstatus": 0,
+ "doctype": "Workspace",
+ "for_user": "",
+ "icon": "megaphone",
+ "indicator_color": "",
+ "is_hidden": 0,
+ "label": "ODA Marketing",
+ "links": [],
+ "modified": "2026-12-23 14:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "ODA Marketing",
+ "name": "ODA Marketing",
+ "number_cards": [],
+ "owner": "Administrator",
+ "parent_page": "",
+ "public": 1,
+ "quick_lists": [],
+ "roles": [
+  {
+   "role": "System Manager"
+  },
+  {
+   "role": "Marketing Lead"
+  },
+  {
+   "role": "Desk User"
+  }
+ ],
+ "sequence_id": 1,
+ "shortcuts": [
+  {
+   "color": "Grey",
+   "doc_view": "",
+   "icon": "layout-dashboard",
+   "label": "Marketing Dashboard",
+   "link_to": "marketing-dashboard",
+   "type": "Page"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "icon": "clipboard-pen-line",
+   "label": "Content Items",
+   "link_to": "Content Item",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "icon": "calendar",
+   "label": "Content Calendar",
+   "link_to": "Content Calendar",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "icon": "tag",
+   "label": "Content Item Options",
+   "link_to": "Content Item Option",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "icon": "scroll-text",
+   "label": "Copilot Prompts",
+   "link_to": "Copilot Prompt",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "icon": "book-open",
+   "label": "ODA Style References",
+   "link_to": "ODA Style Reference",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "",
+   "icon": "settings",
+   "label": "Marketing Settings",
+   "link_to": "Marketing Settings",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "icon": "key",
+   "label": "Env Variables",
+   "link_to": "Env Variable",
+   "type": "DocType"
+  }
+ ],
+ "title": "ODA Marketing",
+ "type": "Workspace",
+ "standard": 1
 }

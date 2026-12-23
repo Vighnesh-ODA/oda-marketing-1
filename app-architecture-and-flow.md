@@ -8,10 +8,11 @@ boundary.
 
 | DocType | Purpose and key data |
 |---|---|
-| **Content Item** | Deliverable, format, description, industry domain, calendar, planned publish date, due date, assigned writer, technical reviewer, files/notes, workflow state, risk status, AI status/results, and audit history. |
+| **Content Item** | Deliverable, format, description, industry domains (one or more), calendar, planned publish date, due date, assigned writer, technical reviewer, files/notes, workflow state, risk status, AI status/results, and audit history. |
 | **Content Calendar** | Named date range with `Active` or `Inactive` status. |
 | **Content Item Option** | Active `Format` or `Industry Domain` choices; a Format may name a default publisher. |
-| **Content Item AI Review** | Child history row containing review type, timestamp, score, outcome, feedback, and generated prompt. |
+| **Content Item AI Review** | Child history row containing review type, timestamp, score, outcome, feedback, system prompt, and prompt version. |
+| **ODA Style Reference** | Human-written ODA posts used as style examples in blog reviews. Leads only. |
 | **Marketing Settings** | Single DocType for email templates, publisher, SLA/business-hours settings, provider configuration, passing threshold, and per-role review limits. |
 | **Env Variable** | AES-encrypted provider secret/endpoint values. Reads are permission-checked; arbitrary process environment variables are not returned. |
 
@@ -28,9 +29,9 @@ database roles. The app resolves a user's document-level role from
 | Actor | Access |
 |---|---|
 | Administrator, System Manager, Marketing Lead | Manage all Content Items and configuration; perform lead workflow actions. An assigned Lead is treated as the writer on that item for self-review/publishing checks. |
-| Assigned writer (`Desk User`) | Read/write the assigned item after it leaves `Planned`; edit draft files and notes while drafting; cannot edit core metadata/due date, review the same item, or publish it. |
-| Assigned reviewer (`Desk User`) | Read/write the assigned item after it leaves `Planned`; maintain review feedback and reviewer Copilot instructions; cannot edit writer drafts or review metadata. |
-| Format publisher | Read/write items of the configured format only in `Approved` or `Published`; may publish an approved item unless they are its assigned writer. |
+| Assigned writer (`Desk User`) | Read/write the assigned item after it leaves `Planned`; edit draft files and notes only in `In Progress` and `In Revision`; cannot edit core metadata/due date, review the same item, or publish it. |
+| Assigned reviewer (`Desk User`) | Read/write the assigned item after it leaves `Planned`; write review feedback in `In Review` and give the reviewer Copilot instructions when running it; cannot edit writer drafts or review metadata. |
+| Format publisher | Read/write items of the configured format only in `Approved` or `Published`; may set the published URL and publish an approved item unless they are its assigned writer. The default publisher has the same access for every format, not Lead access. |
 | Other users | No document access. `Planned` items are private to leads. |
 
 DocType permissions provide the baseline; permission-query and document-permission
@@ -81,20 +82,22 @@ enablement, and the role-specific review limit.
 
 ```text
 Client action -> validate and enqueue after commit -> Queued
-  -> In Progress -> prompt-generation subagent -> evaluator
+  -> In Progress -> versioned prompt (+ style references) -> evaluator
   -> save score/feedback/history -> realtime completion -> form reload
 ```
 
 The runner uses the `long` queue with a 600-second job timeout. Provider requests
 use bounded retries/timeouts and both `Authorization: Bearer <key>` and `api-key`
-headers. Prompt-generation errors can fall back to a deterministic prompt;
-evaluation failures are explicitly marked `Failed`. Successful results are stored
+headers. System prompts are Copilot Prompt records, edited by Leads in the Desk;
+`ai_engine/prompts/` holds the built-in defaults and the fixed guard text. Each review stores its prompt version.
+Evaluation failures are explicitly marked `Failed`. A missing key or endpoint fails the review;
+it never falls back to another vendor. Successful results are stored
 in the role-scoped feedback/history. Scores use the configured passing threshold
 but are informational only: they never approve, reject, or transition a workflow.
 
 ## Dashboard, imports, and migrations
 
-- `/app/marketing-dashboard` is lead-only and filters on calendar, year/month,
+- `/desk/marketing-dashboard` is lead-only and filters on calendar, year/month,
   format, domain, and risk. Metrics use SQL aggregates rather than loading every
   Content Item into Python.
 - CSV/XLSX imports create `Planned` Content Items. Uploads must resolve to a Frappe
@@ -106,4 +109,4 @@ but are informational only: they never approve, reject, or transition a workflow
   dashboards, boards, and sidebars.
 
 Operational testing and deployment notes are in the [development guide](./development-guide.md)
-and [testing memory](./memory/TESTING_AND_TROUBLESHOOTING.md).
+and [testing memory](./.memory/TESTING_AND_TROUBLESHOOTING.md).

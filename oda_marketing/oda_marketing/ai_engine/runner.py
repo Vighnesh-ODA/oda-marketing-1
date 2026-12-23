@@ -8,7 +8,8 @@ from oda_marketing.oda_marketing.ai_engine.evaluator_agent import (
     EvaluationError,
     publish_stream_event,
 )
-from oda_marketing.oda_marketing.ai_engine.prompt_subagent import generate_dynamic_system_prompt
+from oda_marketing.oda_marketing.ai_engine.prompts import get_system_prompt
+from oda_marketing.oda_marketing.ai_engine.style_corpus import get_style_examples
 
 ACTIVE_STATUSES = ("Queued", "In Progress")
 ENQUEUE_QUEUE = "long"
@@ -87,9 +88,9 @@ def run_ai_review(docname, reviewer_instructions=None, review_type="Writer", req
     """
     Background job (queued by enqueue_ai_review):
     1. Checks the usage limit.
-    2. Invokes the Subagent to generate the dynamic system prompt.
+    2. Loads the system prompt (Copilot Prompt records) and any ODA style examples.
     3. Invokes the Evaluator to score the deliverable.
-    4. Updates Content Item fields and records an audit entry.
+    4. Reloads the item, so edits made meanwhile are kept, then saves the result and an audit row.
     A failed evaluation sets ai_review_status = "Failed" and records no review row.
     Does NOT change the workflow state: the score is informational only.
     """
@@ -139,19 +140,33 @@ def run_ai_review(docname, reviewer_instructions=None, review_type="Writer", req
             },
             update_modified=False,
         )
-        publish_stream_event(docname, notify_user, "Stage 1: Generating the evaluation prompt...", progress=10)
+        # Release the row lock before the slow LLM call, so users can keep saving the item.
+        if not frappe.flags.in_test:
+            frappe.db.commit()
+        publish_stream_event(docname, notify_user, "Preparing the evaluation...", progress=10)
 
-        dynamic_prompt = generate_dynamic_system_prompt(doc, reviewer_instructions=reviewer_instructions)
-        doc.db_set("ai_generated_prompt", dynamic_prompt, update_modified=False)
+        style_examples = get_style_examples(doc.content_type)
+        prompt = get_system_prompt(doc.content_type, with_style_check=bool(style_examples))
 
-        publish_stream_event(docname, notify_user, "Stage 2: Evaluating content...", progress=30)
+        publish_stream_event(docname, notify_user, "Evaluating content...", progress=30)
 
         # Imported here so tests can patch evaluate_content_item on this module if needed.
         from oda_marketing.oda_marketing.ai_engine.evaluator_agent import evaluate_content_item
 
         eval_res = evaluate_content_item(
-            doc, dynamic_prompt, user_email=notify_user, reviewer_instructions=reviewer_instructions
+            doc,
+            prompt.text,
+            user_email=notify_user,
+            reviewer_instructions=reviewer_instructions,
+            style_examples=style_examples,
         )
+
+        # Start a new transaction and lock the current version of the item.
+        if not frappe.flags.in_test:
+            frappe.db.commit()
+        doc = frappe.get_doc("Content Item", docname, for_update=True)
+        if job_token and job_token != doc.ai_review_job_token:
+            return  # The review was timed out or replaced while the model was running.
 
         score = int(eval_res["overall_score"])
         feedback = eval_res.get("ai_copilot_feedback", "")
@@ -162,7 +177,7 @@ def run_ai_review(docname, reviewer_instructions=None, review_type="Writer", req
         doc.ai_review_error = None
         doc.ai_review_started_on = None
         doc.ai_review_job_token = None
-        doc.ai_generated_prompt = dynamic_prompt
+        doc.ai_generated_prompt = prompt.text
         doc.ai_copilot_feedback = feedback
 
         if review_type == "Reviewer":
@@ -179,14 +194,17 @@ def run_ai_review(docname, reviewer_instructions=None, review_type="Writer", req
                 "score": score,
                 "status": verdict_label,
                 "feedback": feedback,
-                "system_prompt": dynamic_prompt,
+                "system_prompt": prompt.text,
+                "prompt_version": prompt.version,
             },
         )
 
         doc.flags.ignore_permissions = True
         doc.flags.ignore_workflow = True
         doc.flags.ignore_validate = True
-        doc.save(ignore_permissions=True)
+        # No Version record: anyone who can open the item can read its versions, and this
+        # one would contain role-scoped feedback. The ai_reviews row is the audit trail.
+        doc.save(ignore_permissions=True, ignore_version=True)
         if not frappe.flags.in_test:
             frappe.db.commit()
 
@@ -202,11 +220,17 @@ def run_ai_review(docname, reviewer_instructions=None, review_type="Writer", req
             title="AI Copilot review failed",
             message=f"Content Item {docname}: {type(exc).__name__}",
         )
+        shown = str(exc) if isinstance(exc, EvaluationError) else GENERIC_FAILURE_MESSAGE
+        if not frappe.flags.in_test:
+            frappe.db.rollback()
+        if job_token and job_token != frappe.db.get_value("Content Item", docname, "ai_review_job_token"):
+            return  # A newer review owns the status now.
         frappe.db.set_value(
             "Content Item",
             docname,
             {
                 "ai_review_status": "Failed",
+                "ai_review_error": shown,
                 "ai_review_started_on": None,
                 "ai_review_job_token": None,
             },
@@ -214,14 +238,6 @@ def run_ai_review(docname, reviewer_instructions=None, review_type="Writer", req
         )
         if not frappe.flags.in_test:
             frappe.db.commit()
-        shown = str(exc) if isinstance(exc, EvaluationError) else GENERIC_FAILURE_MESSAGE
-        frappe.db.set_value(
-            "Content Item",
-            docname,
-            "ai_review_error",
-            shown,
-            update_modified=False,
-        )
         publish_stream_event(docname, notify_user, f"AI Copilot evaluation failed: {shown}", progress=0)
     finally:
         frappe.flags.in_ai_copilot_review = False

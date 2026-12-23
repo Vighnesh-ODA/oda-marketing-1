@@ -22,7 +22,7 @@ from oda_marketing.oda_marketing.ai_engine.runner import enqueue_ai_review, reco
 
 import logging
 
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 
 from oda_marketing.oda_marketing.ai_engine.ai_log import log_llm_event
 from oda_marketing.oda_marketing.ai_engine.draft_guard import (
@@ -30,7 +30,6 @@ from oda_marketing.oda_marketing.ai_engine.draft_guard import (
     has_real_text,
     prepare_draft_text,
 )
-from oda_marketing.oda_marketing.ai_engine.prompt_subagent import generate_dynamic_system_prompt
 from oda_marketing.oda_marketing.ai_engine.evaluator_agent import evaluate_content_item
 from oda_marketing.oda_marketing.ai_engine.runner import run_ai_review
 from pydantic_ai.models.test import TestModel
@@ -63,7 +62,6 @@ from oda_marketing.tests.test_demo_script import (
     create_unit_test_users,
 )
 
-from oda_marketing.oda_marketing.ai_engine.prompt_subagent import build_meta_prompt
 from oda_marketing.oda_marketing.doctype.env_variable.env_variable import get_env_var
 from oda_marketing.permissions import has_app_permission
 
@@ -74,7 +72,7 @@ def _create_test_item(overrides=None):
 		"title": "Test Item",
 		"content_type": "Blog",
 		"description": "Test topic for evaluation.",
-		"industry_domain": "Cross-domain",
+		"industry_domains": [{"industry_domain": "Cross-domain"}],
 		"content_calendar": "2026 Global Marketing Operations Calendar",
 		"planned_publish_date": "2026-09-01",
 		"due_date": "2026-08-30",
@@ -104,7 +102,7 @@ def _set_workflow_state(doc, state):
 	return doc
 
 
-class TestAIAgentEngine(FrappeTestCase):
+class TestAIAgentEngine(IntegrationTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
 		create_unit_test_users()
@@ -168,8 +166,17 @@ class TestAIAgentEngine(FrappeTestCase):
 		item = _create_test_item()
 		_set_workflow_state(item, "In Progress")
 		frappe.set_user(TEST_WRITER)
-		item.reload()
+		item = frappe.get_doc("Content Item", item.name)
 		item.ai_score = 100
+		item.writer_copilot_feedback = "Forged"
+		item.save()
+		# Permlevel 1: the framework restores the stored values
+		item.reload()
+		self.assertFalse(item.ai_score)
+		self.assertFalse(item.writer_copilot_feedback)
+
+		# Fields the writer can read are still rejected explicitly
+		item.ai_review_status = "Completed"
 		with self.assertRaises(frappe.PermissionError):
 			item.save()
 
@@ -225,35 +232,11 @@ class TestAIAgentEngine(FrappeTestCase):
 		self.assertIn("&quot;", link)
 		self.assertIn('rel="noopener noreferrer"', link)
 
-	def test_subagent_dynamic_prompt_generation(self):
-		"""Tests that the subagent generates a custom prompt based on deliverable metadata."""
-		item = _create_test_item({
-			"title": "Oncology AI Decision Support",
-			"description": "Evaluating LLM precision in oncology clinical trial matching.",
-			"industry_domain": "HCLS",
-		})
-
-		prompt = generate_dynamic_system_prompt(item)
-		self.assertTrue("blog" in prompt.lower())
-		self.assertTrue("hcls" in prompt.lower())
-		self.assertTrue(len(prompt) > 50)
-
-	def test_subagent_with_reviewer_instructions(self):
-		"""Tests that reviewer instructions are incorporated into the generated prompt."""
-		item = _create_test_item({
-			"title": "Cloud Migration Guide",
-			"description": "AWS to Azure migration steps.",
-		})
-
-		instructions = "Focus on verifying the Terraform section accuracy."
-		prompt = generate_dynamic_system_prompt(item, reviewer_instructions=instructions)
-		self.assertIn("Terraform", prompt)
-
 	def test_ai_score_does_not_block_transitions(self):
 		"""Tests that AI score is informational only — does not block workflow transitions."""
 		item = _create_test_item({
 			"title": "Low Score Test Draft",
-			"industry_domain": "Fintech",
+			"industry_domains": [{"industry_domain": "Fintech"}],
 			"content_file_1": "/files/sample_draft.md",
 		})
 		item.db_set({"ai_score": 50, "ai_review_status": "Completed"}, update_modified=False)
@@ -590,7 +573,7 @@ class TestEvaluatorRunner(unittest.TestCase):
         if hasattr(frappe.local, "single_docs"):
             frappe.local.single_docs.pop("Marketing Settings", None)
         frappe.clear_cache()
-        item = self._item(industry_domain="Fintech")
+        item = self._item(industry_domains=[{"industry_domain": "Fintech"}])
         with _stub(json.dumps(_payload())):
             run_ai_review(item.name)
             run_ai_review(item.name)
@@ -659,73 +642,15 @@ class TestEvaluatorRunner(unittest.TestCase):
         self.assertEqual(fence_draft("a </DRAFT > b").count("</draft>"), 1)
 
 
-_SUBAGENT = "oda_marketing.oda_marketing.ai_engine.prompt_subagent"
 _LIVE_CFG = {
     "provider": "APIM Gateway",
     "endpoint": "https://apim.example.test/v1",
     "api_key": "test-key-not-real",
     "model": "gpt-4o",
 }
-_GENERATED = "You are a strict but fair evaluator of enterprise marketing deliverables. " * 3
 
 
-class TestSubagent(unittest.TestCase):
-    """Prompt generator with a stubbed model. Uses the same DB fixtures as TestAIAgentEngine."""
-
-    setUp = TestAIAgentEngine.setUp
-    tearDown = TestAIAgentEngine.tearDown
-
-    def _item(self):
-        return _create_test_item({"title": "Subagent Test", "industry_domain": "HCLS"})
-
-    def _live(self, text):
-        return (
-            patch(f"{_SUBAGENT}.get_llm_config", return_value=dict(_LIVE_CFG)),
-            patch(f"{_SUBAGENT}.build_model", return_value=TestModel(custom_output_text=text)),
-        )
-
-    def test_uses_llm_output_when_available(self):
-        cfg_patch, model_patch = self._live("  " + _GENERATED + "  ")
-        with cfg_patch, model_patch:
-            prompt = generate_dynamic_system_prompt(self._item())
-        self.assertEqual(prompt, _GENERATED.strip())
-
-    def test_short_llm_output_falls_back(self):
-        cfg_patch, model_patch = self._live("ok")
-        with cfg_patch, model_patch:
-            prompt = generate_dynamic_system_prompt(self._item())
-        self.assertIn("overall_score", prompt)
-        self.assertIn("hcls", prompt.lower())
-
-    def test_llm_failure_falls_back(self):
-        with patch(f"{_SUBAGENT}.get_llm_config", return_value=dict(_LIVE_CFG)), patch(
-            f"{_SUBAGENT}.build_model", side_effect=RuntimeError("boom")
-        ):
-            prompt = generate_dynamic_system_prompt(self._item())
-        self.assertIn("overall_score", prompt)
-
-    def test_mock_provider_falls_back_without_network(self):
-        mock_cfg = {"provider": "Mock Agent", "endpoint": "local", "api_key": "mock-key", "model": "mock-v1"}
-        with patch(f"{_SUBAGENT}.get_llm_config", return_value=mock_cfg):
-            prompt = generate_dynamic_system_prompt(self._item())
-        self.assertIn("overall_score", prompt)
-
-    def test_build_meta_prompt_includes_reviewer_instructions(self):
-        kwargs = {"title": "T", "topic": "X"}
-        out = build_meta_prompt("Title {title} / {topic}", kwargs, "Check the Terraform section.")
-        self.assertIn("Title T / X", out)
-        self.assertIn("Check the Terraform section.", out)
-
-    def test_build_meta_prompt_bad_template_uses_builtin(self):
-        kwargs = {
-            "title": "T", "content_type": "Blog", "format_description": "f", "topic": "X",
-            "practice_area": "HCLS", "domain_description": "d",
-        }
-        out = build_meta_prompt("Broken {does_not_exist}", kwargs)
-        self.assertIn("Deliverable Title: T", out)
-
-
-class TestEnqueue(FrappeTestCase):
+class TestEnqueue(IntegrationTestCase):
     """Enqueue guard and failure broadcast. Same DB fixtures as TestAIAgentEngine."""
 
     setUp = TestAIAgentEngine.setUp
@@ -838,7 +763,7 @@ class TestEnqueue(FrappeTestCase):
                 run_ai_review(item.name)
         self.assertEqual(frappe.db.get_value("Content Item", item.name, "ai_review_status"), "Completed")
 
-class TestTriggers(FrappeTestCase):
+class TestTriggers(IntegrationTestCase):
     setUp = TestAIAgentEngine.setUp
     tearDown = TestAIAgentEngine.tearDown
 

@@ -1,13 +1,79 @@
 # Copyright (c) 2026, Optimum Data Analytics and contributors
 # For license information, please see license.txt
 
+import re
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import add_days, getdate, nowdate, now_datetime, get_url
+from frappe.utils import add_days, cint, get_datetime, getdate, nowdate, now_datetime, get_url
+
+from oda_marketing.oda_marketing.ai_engine.feedback_view import build_report
+
+# Fields only a non-author Lead may change, unless EDITABLE_FIELDS grants an exception.
+LOCKED_FIELDS = (
+	"title", "content_type", "description", "industry_domains", "content_calendar",
+	"planned_publish_date", "due_date", "assigned_to", "reviewer_technical",
+	"reminder_1_days_before", "reminder_2_days_before", "risk_flag", "brief_accepted_on",
+	"published_url", "content_file_1", "content_file_2", "content_file_3", "notes",
+	"revision_feedback_notes",
+)
+DRAFT_FIELDS = frozenset({"content_file_1", "content_file_2", "content_file_3", "notes"})
+
+# (document role, saved workflow state) -> fields that role may change in that state
+EDITABLE_FIELDS = {
+	("Writer", "In Progress"): DRAFT_FIELDS,
+	("Writer", "In Revision"): DRAFT_FIELDS,
+	("Reviewer", "In Review"): frozenset({"revision_feedback_notes"}),
+	("Publisher", "Approved"): frozenset({"published_url"}),
+	("Publisher", "Published"): frozenset({"published_url"}),
+}
+
+
+# Spreadsheet headers accepted for the domains column, after normalisation
+DOMAIN_COLUMNS = ("industry_domains", "industry_domain", "practice_area", "domains", "domain")
+
+
+def split_domains(value, valid_domains):
+	"""Split a spreadsheet cell into domain names, matching valid ones regardless of case."""
+	by_lower = {domain.lower(): domain for domain in valid_domains}
+	value = str(value or "").strip()
+	# A single domain may itself contain a separator.
+	parts = [value] if value.lower() in by_lower else re.split(r"[,;|\n]", value)
+	names = [by_lower.get(part.strip().lower(), part.strip()) for part in parts if part.strip()]
+	return list(dict.fromkeys(names))
 
 
 class ContentItem(Document):
+	def onload(self):
+		"""Send the form what this user may edit and see. AI fields themselves are Lead-only (permlevel 1)."""
+		self.set_onload("editable_fields", self.get_editable_fields())
+		role = self.get_user_effective_role()
+		rows = self.ai_reviews or []
+		if role == "Lead":
+			self.set_onload("copilot_reports", [
+				report for report in (self._latest_report("Writer"), self._latest_report("Reviewer")) if report
+			])
+			self.set_onload("copilot_history", {
+				row.name: build_report(row.feedback, row.score, row.status) for row in rows
+			})
+			return
+		report = self._latest_report(role) if role in ("Writer", "Reviewer") else None
+		self.set_onload("copilot_reports", [report] if report else [])
+		self.set_onload("copilot_review_count", len([row for row in rows if row.review_type == role]))
+
+	def _latest_report(self, review_type):
+		"""Formatted parts of the newest review of this type, for display."""
+		rows = [row for row in (self.ai_reviews or []) if row.review_type == review_type]
+		if rows:
+			report = build_report(rows[-1].feedback, rows[-1].score, rows[-1].status)
+		else:
+			# Items reviewed before the history table existed
+			report = build_report(self.get(f"{review_type.lower()}_copilot_feedback"))
+		if report:
+			report.update(review_type=review_type, reviewed_on=rows[-1].review_datetime if rows else None)
+		return report
+
 	def as_dict(self, *args, **kwargs):
 		data = super().as_dict(*args, **kwargs)
 		if getattr(frappe.flags, "in_ai_copilot_review", False):
@@ -33,7 +99,7 @@ class ContentItem(Document):
 			own_feedback_field = f"{review_type.lower()}_copilot_feedback"
 			data[own_feedback_field] = self.get(own_feedback_field)
 			if review_type == "Reviewer":
-				data["reviewer_copilot_instructions"] = self.reviewer_copilot_instructions
+				data["reviewer_copilot_instructions"] = self.get("reviewer_copilot_instructions")
 
 		if "ai_reviews" in data:
 			data["ai_reviews"] = [
@@ -50,12 +116,11 @@ class ContentItem(Document):
 		return data
 
 	def validate(self):
+		self.remove_duplicate_domains()
 		self.validate_description_length()
 		self.validate_assigned_to_reviewer_mutual_exclusion()
 		self.validate_creation_permissions()
-		self.validate_metadata_edit_permissions()
-		self.validate_writer_readonly_before_inprogress()
-		self.validate_reviewer_readonly_fields()
+		self.validate_field_edit_permissions()
 		self.validate_ai_fields()
 		self.validate_workflow_transition_permissions()
 		self.sync_status_with_workflow()
@@ -69,47 +134,13 @@ class ContentItem(Document):
 		self.validate_published_url_mandatory()
 		self.stamp_brief_accepted_on()
 
-	def before_workflow_action(self, action=None):
-		if frappe.flags.ignore_permissions or self.flags.ignore_permissions or getattr(self.flags, "ignore_workflow", False):
-			return
-
-		user = frappe.session.user
-		if user == "Administrator":
-			return
-
-		user_lower = (user or "").lower()
-		assigned_lower = (self.assigned_to or "").lower()
-		reviewer_lower = (self.reviewer_technical or "").lower()
-
-		is_doc_writer = (user_lower == assigned_lower)
-		is_doc_reviewer = (user_lower == reviewer_lower)
-		roles = frappe.get_roles(user)
-		is_lead = ("Marketing Lead" in roles or "System Manager" in roles) and not is_doc_writer
-
-		if action in ["Request Changes", "Approve"]:
-			if is_doc_writer:
-				frappe.throw(
-					_("As the assigned writer, you cannot review, approve, or request changes on your own deliverable."),
-					frappe.PermissionError
-				)
-			if not is_doc_reviewer and not is_lead:
-				frappe.throw(
-					_("Only the assigned Reviewer (<b>{0}</b>) or a Marketing Lead can review this deliverable.").format(self.reviewer_technical or "Reviewer"),
-					frappe.PermissionError
-				)
-
-		elif action in ["Start Work", "Submit for Review", "Resubmit Draft"]:
-			if is_doc_reviewer and not is_doc_writer and not is_lead:
-				frappe.throw(
-					_("Only the assigned Writer (<b>{0}</b>) can perform drafting actions on this deliverable.").format(self.assigned_to or "Writer"),
-					frappe.PermissionError
-				)
-
-		elif action in ["Publish"]:
-			from oda_marketing.permissions import is_content_item_publisher
-			is_publisher = is_content_item_publisher(user, self)
-			if is_doc_writer or not (is_lead or is_publisher):
-				frappe.throw(_("Only Marketing Leads and Publishers can mark deliverables as Published."), frappe.PermissionError)
+	def remove_duplicate_domains(self):
+		"""Keep the first row per domain, so no count or prompt includes one twice."""
+		rows = {row.industry_domain: row for row in reversed(self.industry_domains or [])}
+		if len(rows) < len(self.industry_domains or []):
+			self.industry_domains = [row for row in self.industry_domains if rows[row.industry_domain] is row]
+			for idx, row in enumerate(self.industry_domains, 1):
+				row.idx = idx
 
 	def validate_workflow_transition_permissions(self):
 		if frappe.flags.ignore_permissions or self.flags.ignore_permissions or getattr(self.flags, "ignore_workflow", False):
@@ -129,10 +160,11 @@ class ContentItem(Document):
 			return
 
 		user_lower = (user or "").lower()
-		assigned_lower = (self.assigned_to or "").lower()
-		reviewer_lower = (self.reviewer_technical or "").lower()
+		# Use the saved assignment as well, so reassigning the item in this save cannot unlock approval.
+		writers = {(before.assigned_to or "").lower(), (self.assigned_to or "").lower()}
+		reviewer_lower = (before.reviewer_technical or "").lower()
 
-		is_doc_writer = (user_lower == assigned_lower)
+		is_doc_writer = user_lower in writers
 		is_doc_reviewer = (user_lower == reviewer_lower)
 		roles = frappe.get_roles(user)
 		is_lead = ("Marketing Lead" in roles or "System Manager" in roles) and not is_doc_writer
@@ -245,92 +277,63 @@ class ContentItem(Document):
 		if self.is_new() and not self.is_lead_user():
 			frappe.throw(_("Only <b>Marketing Leads</b> can create new Content Items."), frappe.PermissionError)
 
-	def validate_metadata_edit_permissions(self):
-		if frappe.flags.ignore_permissions or self.flags.ignore_permissions:
-			return
-		effective_role = self.get_user_effective_role()
-		if not self.is_new() and effective_role != "Lead":
-			before = self.get_doc_before_save()
-			if not before:
-				return
-			metadata_fields = [
-				"title", "content_type", "description", "industry_domain",
-				"content_calendar", "planned_publish_date", "due_date", "assigned_to",
-				"reviewer_technical"
-			]
-			for field in metadata_fields:
-				val_self = getattr(self, field, None)
-				val_before = getattr(before, field, None)
+	def get_editable_fields(self, user=None):
+		"""Fields a non-Lead may change in the current state, or None when nothing is restricted."""
+		user = user or frappe.session.user
+		if self.get_user_effective_role(user) == "Lead":
+			return None
 
-				if field in ["planned_publish_date", "due_date"]:
-					if val_self and val_before and getdate(val_self) != getdate(val_before):
-						frappe.throw(_("Only <b>Marketing Leads</b> are permitted to modify core item metadata ({0}).").format(field), frappe.PermissionError)
-				else:
-					if str(val_self or "") != str(val_before or ""):
-						frappe.throw(_("Only <b>Marketing Leads</b> are permitted to modify core item metadata ({0}).").format(field), frappe.PermissionError)
+		from oda_marketing.permissions import is_content_item_publisher
 
-	def validate_writer_readonly_before_inprogress(self):
-		"""Content Writer cannot edit attachments or notes while item is in Planned or Briefed state (before work is started)."""
-		if frappe.flags.ignore_permissions or self.flags.ignore_permissions:
-			return
-		if self.get_user_effective_role() == "Lead":
-			return
-		state = getattr(self, "workflow_state", None) or getattr(self, "status", None) or "Planned"
-		if state not in ["Planned", "Briefed"]:
-			return
+		user_lower = (user or "").lower()
+		is_writer = user_lower == (self.assigned_to or "").lower()
+		roles = []
+		if is_writer:
+			roles.append("Writer")
+		elif user_lower == (self.reviewer_technical or "").lower():
+			roles.append("Reviewer")
+		if not is_writer and is_content_item_publisher(user, self):
+			roles.append("Publisher")
 
+		state = self.workflow_state or self.status or "Planned"
+		allowed = set()
+		for role in roles:
+			allowed |= EDITABLE_FIELDS.get((role, state), frozenset())
+		return sorted(allowed)
+
+	def _comparable_value(self, fieldname):
+		value = self.get(fieldname)
+		fieldtype = self.meta.get_field(fieldname).fieldtype
+		if fieldtype == "Table MultiSelect":
+			return sorted(row.industry_domain or "" for row in (value or []))
+		if fieldtype == "Date":
+			return str(getdate(value)) if value else ""
+		if fieldtype == "Datetime":
+			return str(get_datetime(value)) if value else ""
+		if fieldtype == "Int":
+			return cint(value)
+		return str(value or "")
+
+	def validate_field_edit_permissions(self):
+		"""Enforce EDITABLE_FIELDS against the saved document. Form read-only flags are not a boundary."""
+		if frappe.flags.ignore_permissions or self.flags.ignore_permissions or self.is_new():
+			return
 		before = self.get_doc_before_save()
 		if not before:
 			return
-
-		attachment_fields = ["content_file_1", "content_file_2", "content_file_3", "notes"]
-		for field in attachment_fields:
-			val_self = getattr(self, field, None)
-			val_before = getattr(before, field, None)
-			if str(val_self or "") != str(val_before or ""):
-				frappe.throw(
-					_("Content Writers cannot edit attachments or notes before starting work (status must be <b>In Progress</b> or <b>In Revision</b>)."),
-					frappe.PermissionError
-				)
-
-	def validate_reviewer_readonly_fields(self):
-		"""Technical Reviewer cannot edit attachments, notes, or metadata - only revision_feedback_notes, reviewer_copilot_instructions, and workflow_state (via workflow actions)."""
-		if frappe.flags.ignore_permissions or self.flags.ignore_permissions:
-			return
-		effective_role = self.get_user_effective_role()
-		if effective_role == "Lead":
-			return
-		if effective_role != "Reviewer":
+		allowed = before.get_editable_fields()
+		if allowed is None:
 			return
 
-		before = self.get_doc_before_save()
-		if not before:
-			return
-
-		# Forbidden metadata and draft attachment fields that Technical Reviewers cannot modify
-		forbidden_fields = [
-			"title", "content_type", "description", "industry_domain",
-			"content_calendar", "planned_publish_date", "assigned_to",
-			"reviewer_technical", "published_url", "risk_flag", "due_date",
-			"content_file_1", "content_file_2", "content_file_3", "notes"
-		]
-
-		for fieldname in forbidden_fields:
-			val_self = getattr(self, fieldname, None)
-			val_before = getattr(before, fieldname, None)
-
-			if fieldname in ["planned_publish_date", "due_date"]:
-				if val_self and val_before and getdate(val_self) != getdate(val_before):
-					frappe.throw(
-						_("Technical Reviewers cannot edit item metadata or attachments (<b>{0}</b>). Only revision feedback, copilot instructions, and workflow actions can be modified.").format(self.meta.get_label(fieldname) or fieldname),
-						frappe.PermissionError
-					)
-			else:
-				if str(val_self or "") != str(val_before or ""):
-					frappe.throw(
-						_("Technical Reviewers cannot edit item metadata or attachments (<b>{0}</b>). Only revision feedback, copilot instructions, and workflow actions can be modified.").format(self.meta.get_label(fieldname) or fieldname),
-						frappe.PermissionError
-					)
+		for fieldname in LOCKED_FIELDS:
+			if fieldname in allowed or self._comparable_value(fieldname) == before._comparable_value(fieldname):
+				continue
+			frappe.throw(
+				_("You cannot change <b>{0}</b> while this item is <b>{1}</b>.").format(
+					_(self.meta.get_label(fieldname)), _(before.workflow_state or before.status or "Planned")
+				),
+				frappe.PermissionError,
+			)
 
 	def validate_ai_fields(self):
 		if getattr(frappe.flags, "in_ai_copilot_review", False):
@@ -349,7 +352,7 @@ class ContentItem(Document):
 			"ai_reviews",
 		)
 		before = self.get_doc_before_save()
-		role = self.get_user_effective_role()
+		role = (before or self).get_user_effective_role()
 		visible_before = before.as_dict() if before else {}
 		for fieldname in protected_fields:
 			current = self.get(fieldname)
@@ -393,7 +396,7 @@ class ContentItem(Document):
 
 		if before:
 			expected_instructions = visible_before.get("reviewer_copilot_instructions")
-			if self.reviewer_copilot_instructions != expected_instructions and role not in ("Reviewer", "Lead"):
+			if self.get("reviewer_copilot_instructions") != expected_instructions and role not in ("Reviewer", "Lead"):
 				frappe.throw(
 					_("Only the assigned reviewer or a Marketing Lead can edit Copilot reviewer instructions."),
 					frappe.PermissionError,
@@ -543,7 +546,7 @@ class ContentItem(Document):
 
 	def get_template_context(self):
 		publisher_email = self.get_publisher_email()
-		item_url = get_url(f"/app/content-item/{self.name}")
+		item_url = get_url(f"/desk/content-item/{self.name}")
 
 		context = {
 			"doc": self,
@@ -726,16 +729,25 @@ def send_overdue_sla_notifications():
 	if not settings.enable_email_notifications or not is_business_hour(current_hour, start_hour, end_hour):
 		return
 
-	template_name = getattr(settings, "overdue_email_template", None) or getattr(settings, "overdue_sla_email_template", None)
-	if not (template_name and frappe.db.exists("Email Template", template_name)):
-		return
+	# Planned items are private to Leads, so writers and reviewers get no email about them.
+	emailable_states = ["not in", ["Planned", "Approved", "Published"]]
 
+	template_name = getattr(settings, "overdue_email_template", None)
+	if template_name and frappe.db.exists("Email Template", template_name):
+		_send_overdue_emails(iter_items, emailable_states, template_name, today)
+
+	reminder_template = "Marketing Due Date Reminder"
+	if frappe.db.exists("Email Template", reminder_template):
+		_send_due_date_reminders(iter_items, emailable_states, reminder_template, settings, today)
+
+
+def _send_overdue_emails(iter_items, emailable_states, template_name, today):
 	tmpl = frappe.get_doc("Email Template", template_name)
 
 	for item_data in iter_items(
 		{
 			"risk_flag": "Late",
-			"workflow_state": ["not in", ["Approved", "Published"]],
+			"workflow_state": emailable_states,
 		},
 		["name", "last_overdue_notified_on"],
 	):
@@ -768,20 +780,16 @@ def send_overdue_sla_notifications():
 					message=f"Content Item {item.name}: {type(e).__name__}",
 				)
 
-	sla_reminder_enabled = getattr(settings, "sla_reminder_enabled", 0)
 
-	default_days_before = int(getattr(settings, "sla_reminder_days_before", 3) or 3) if sla_reminder_enabled else None
-
-	reminder_template_name = (
-		"Marketing Due Date Reminder"
-		if frappe.db.exists("Email Template", "Marketing Due Date Reminder")
-		else template_name
-	)
-	reminder_tmpl = frappe.get_doc("Email Template", reminder_template_name) if reminder_template_name else tmpl
+def _send_due_date_reminders(iter_items, emailable_states, template_name, settings, today):
+	reminder_tmpl = frappe.get_doc("Email Template", template_name)
+	default_days_before = None
+	if getattr(settings, "sla_reminder_enabled", 0):
+		default_days_before = int(getattr(settings, "sla_reminder_days_before", 3) or 3)
 
 	for item_data in iter_items(
 		{
-			"workflow_state": ["not in", ["Approved", "Published"]],
+			"workflow_state": emailable_states,
 		},
 		[
 			"name",
@@ -959,7 +967,7 @@ def download_content_item_template():
 		("Title*", 32, "Required. Title of the content deliverable."),
 		("Format*", 18, "Required. Format option (e.g., Blog, Poll, Flowchart, Carousel)."),
 		("Description*", 45, "Required. Topic/brief description (max 500 characters)."),
-		("Industry Domain", 22, "Optional. Target domain (e.g., HCLS, Fintech, Pharma Supply Chain)."),
+		("Industry Domains", 28, "Optional. One or more domains separated by commas (e.g., HCLS, Fintech)."),
 		("Content Calendar", 28, "Optional. Calendar name (e.g., 2026 Marketing Calendar)."),
 		("Planned Publish Date*", 22, "YYYY-MM-DD. Target live publishing date."),
 		("Due Date*", 20, "YYYY-MM-DD. Writer submission due date."),
@@ -968,7 +976,7 @@ def download_content_item_template():
 		("Notes", 35, "Optional. Initial notes or drafting pointers.")
 	]
 
-	for col_num, (header_text, width, _) in enumerate(headers, 1):
+	for col_num, (header_text, width, _hint) in enumerate(headers, 1):
 		cell = ws.cell(row=1, column=col_num, value=header_text)
 		cell.fill = header_fill
 		cell.font = header_font
@@ -1002,7 +1010,7 @@ def download_content_item_template():
 			"AI In Clinical Trials: Adoption Poll",
 			"Poll" if "Poll" in formats else default_format,
 			"Interactive survey on clinical trial workflow automation challenges.",
-			default_domain,
+			", ".join(domains[:2]) or default_domain,
 			default_cal,
 			"2026-09-20",
 			"2026-09-10",
@@ -1046,7 +1054,7 @@ def download_content_item_template():
 	frappe.response["type"] = "binary"
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def import_content_items_from_excel(file_url=None, default_calendar=None):
 	"""Parses an uploaded .xlsx or .csv spreadsheet and imports Content Items into 'Planned' status."""
 	if not frappe.has_permission("Content Item", "create"):
@@ -1115,7 +1123,9 @@ def import_content_items_from_excel(file_url=None, default_calendar=None):
 		title = row.get("title") or row.get("deliverable_title") or row.get("name")
 		content_type = row.get("format") or row.get("content_type") or row.get("type")
 		description = row.get("description") or row.get("topic") or row.get("brief")
-		industry_domain = row.get("industry_domain") or row.get("practice_area") or row.get("domain")
+		industry_domains = split_domains(
+			next((row[key] for key in DOMAIN_COLUMNS if row.get(key)), ""), valid_domains
+		)
 		calendar = row.get("content_calendar") or row.get("calendar") or default_calendar
 		planned_pub_date = row.get("planned_publish_date") or row.get("publish_date")
 		due_date = row.get("due_date") or row.get("sla_due_date")
@@ -1141,11 +1151,6 @@ def import_content_items_from_excel(file_url=None, default_calendar=None):
 			row_errors.append("Description is mandatory")
 		elif len(description) > 500:
 			row_errors.append(f"Description exceeds 500 characters ({len(description)} chars)")
-
-		if industry_domain and industry_domain not in valid_domains:
-			matched_d = next((d for d in valid_domains if d.lower() == industry_domain.lower()), None)
-			if matched_d:
-				industry_domain = matched_d
 
 		if not calendar:
 			row_errors.append("Content Calendar is required (none specified or found active)")
@@ -1219,13 +1224,15 @@ def import_content_items_from_excel(file_url=None, default_calendar=None):
 			})
 			continue
 
+		savepoint = "content_item_import_row"
+		frappe.db.savepoint(savepoint)
 		try:
 			doc = frappe.get_doc({
 				"doctype": "Content Item",
 				"title": title,
 				"content_type": content_type,
 				"description": description,
-				"industry_domain": industry_domain or None,
+				"industry_domains": [{"industry_domain": domain} for domain in industry_domains],
 				"content_calendar": calendar,
 				"planned_publish_date": parsed_pub_date,
 				"due_date": parsed_due_date,
@@ -1245,13 +1252,12 @@ def import_content_items_from_excel(file_url=None, default_calendar=None):
 				"status": "Planned"
 			})
 		except Exception as e:
+			frappe.db.rollback(save_point=savepoint)
 			errors.append({
 				"row": row_num,
 				"title": title or f"Row {row_num}",
 				"errors": [str(e)]
 			})
-
-	frappe.db.commit()
 
 	return {
 		"success": len(created_items) > 0,
@@ -1302,7 +1308,11 @@ def get_dashboard_metrics(calendar=None, year=None, month=None, format=None, dom
 
 	# Industry Domain filter
 	if domain and domain != "All":
-		conditions.append("industry_domain = %(domain)s")
+		conditions.append("""EXISTS (
+			SELECT 1 FROM `tabContent Item Domain` d
+			WHERE d.parent = `tabContent Item`.name AND d.parenttype = 'Content Item'
+			AND d.industry_domain = %(domain)s
+		)""")
 		params["domain"] = domain
 
 	# Risk Status filter
@@ -1346,9 +1356,9 @@ def get_dashboard_metrics(calendar=None, year=None, month=None, format=None, dom
 	risk_dist = {"On track": 0, "At risk": 0, "Late": 0}
 	monthly_trend = {m: 0 for m in range(1, 13)}
 
-	def grouped_counts(expression):
+	def grouped_counts(expression, join=""):
 		return frappe.db.sql(
-			f"SELECT {expression} AS label, COUNT(*) AS total FROM `tabContent Item` {where_str} GROUP BY label",
+			f"SELECT {expression} AS label, COUNT(*) AS total FROM `tabContent Item` {join} {where_str} GROUP BY label",
 			params,
 			as_dict=True,
 		)
@@ -1357,7 +1367,12 @@ def get_dashboard_metrics(calendar=None, year=None, month=None, format=None, dom
 		status_dist[row.label] = row.total
 	for row in grouped_counts("COALESCE(NULLIF(content_type, ''), 'Unassigned')"):
 		format_dist[row.label] = row.total
-	for row in grouped_counts("COALESCE(NULLIF(industry_domain, ''), 'General')"):
+	# An item with several domains counts once in each of them.
+	for row in grouped_counts(
+		"COALESCE(NULLIF(item_domain.industry_domain, ''), 'General')",
+		join="""LEFT JOIN `tabContent Item Domain` item_domain
+			ON item_domain.parent = `tabContent Item`.name AND item_domain.parenttype = 'Content Item'""",
+	):
 		domain_dist[row.label] = row.total
 	for row in grouped_counts("COALESCE(NULLIF(risk_flag, ''), 'On track')"):
 		risk_dist[row.label] = row.total

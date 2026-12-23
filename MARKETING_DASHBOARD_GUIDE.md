@@ -2,9 +2,9 @@
 
 ## 1. Executive Summary & Purpose
 
-The **Marketing Operations Dashboard** (`/app/marketing-dashboard`) provides real-time visibility, operational analytics, and SLA oversight across all marketing content deliverables in **Optimum Data Analytics (ODA)**. It aggregates data from the `Content Item` and `Content Calendar` DocTypes, enabling Marketing Leads and Executives to monitor production velocity, track publishing deadlines, balance format mixes, and ensure editorial quality.
+The **Marketing Operations Dashboard** (`/desk/marketing-dashboard`) provides real-time visibility, operational analytics, and SLA oversight across all marketing content deliverables in **Optimum Data Analytics (ODA)**. It aggregates data from the `Content Item` and `Content Calendar` DocTypes, enabling Marketing Leads and Executives to monitor production velocity, track publishing deadlines, balance format mixes, and ensure editorial quality.
 
-* **Route:** `/app/marketing-dashboard`
+* **Route:** `/desk/marketing-dashboard`
 * **Access Control:** Restricted strictly to **`Marketing Lead`** and **`System Manager`** roles. Non-leads attempting to access the page are redirected to the Content Item list with a permission alert.
 
 ---
@@ -88,6 +88,7 @@ The simplified KPI grid summarizes overall volume, active drafting, and publishi
 * **Color:** Sky Blue (`#0EA5E9`)
 * **What it Explains:**
   - Visualizes deliverable allocation across target business verticals and industries (`HCLS`, `Fintech`, `Pharma Supply Chain`, `Agriculture`, `Cross-domain`).
+  - An item with several domains counts once in each, so the bars can add up to more than the total.
   - Ensures strategic balance so no key market segment or target audience is neglected.
 
 ---

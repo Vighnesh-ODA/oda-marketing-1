@@ -10,7 +10,7 @@
   "status",
   "content_type",
   "description",
-  "industry_domain",
+  "industry_domains",
   "column_break_1",
   "content_calendar",
   "planned_publish_date",
@@ -37,6 +37,7 @@
   "ai_score",
   "ai_review_status",
   "ai_review_error",
+  "copilot_feedback_html",
   "ai_review_started_on",
   "ai_review_job_token",
   "writer_copilot_feedback",
@@ -89,11 +90,10 @@
    "reqd": 1
   },
   {
-   "fieldname": "industry_domain",
-   "fieldtype": "Link",
-   "label": "Industry Domain",
-   "options": "Content Item Option",
-   "link_filters": "[[\"Content Item Option\", \"option_type\", \"=\", \"Industry Domain\"], [\"Content Item Option\", \"is_active\", \"=\", 1]]"
+   "fieldname": "industry_domains",
+   "fieldtype": "Table MultiSelect",
+   "label": "Industry Domains",
+   "options": "Content Item Domain"
   },
   {
    "fieldname": "column_break_1",
@@ -220,7 +220,8 @@
   {
    "fieldname": "reviewer_copilot_instructions",
    "fieldtype": "Small Text",
-   "label": "Reviewer Instructions for Copilot"
+   "label": "Reviewer Instructions for Copilot",
+   "permlevel": 1
   },
   {
    "fieldname": "notes_section",
@@ -242,7 +243,8 @@
    "fieldtype": "Percent",
    "in_list_view": 1,
    "label": "AI Quality Score (%)",
-   "read_only": 1
+   "read_only": 1,
+   "permlevel": 1
   },
   {
    "default": "Not Started",
@@ -260,30 +262,39 @@
    "read_only": 1
   },
   {
+   "fieldname": "copilot_feedback_html",
+   "fieldtype": "HTML",
+   "label": "Copilot Feedback"
+  },
+  {
    "fieldname": "ai_review_started_on",
    "fieldtype": "Datetime",
    "hidden": 1,
    "label": "AI Review Started On",
-   "read_only": 1
+   "read_only": 1,
+   "permlevel": 1
   },
   {
    "fieldname": "ai_review_job_token",
    "fieldtype": "Data",
    "hidden": 1,
    "label": "AI Review Job Token",
-   "read_only": 1
+   "read_only": 1,
+   "permlevel": 1
   },
   {
    "fieldname": "writer_copilot_feedback",
    "fieldtype": "Text Editor",
    "label": "Writer Copilot Feedback & Improvements",
-   "read_only": 1
+   "read_only": 1,
+   "permlevel": 1
   },
   {
    "fieldname": "reviewer_copilot_feedback",
    "fieldtype": "Text Editor",
    "label": "Reviewer Copilot Feedback & Improvements",
-   "read_only": 1
+   "read_only": 1,
+   "permlevel": 1
   },
   {
    "depends_on": "eval:false",
@@ -291,28 +302,31 @@
    "fieldtype": "Text Editor",
    "hidden": 1,
    "label": "AI Copilot Feedback & Improvements",
-   "read_only": 1
+   "read_only": 1,
+   "permlevel": 1
   },
   {
    "depends_on": "eval:false",
    "fieldname": "ai_generated_prompt",
    "fieldtype": "Code",
    "hidden": 1,
-   "label": "Generated System Prompt",
-   "read_only": 1
+   "label": "System Prompt Used",
+   "read_only": 1,
+   "permlevel": 1
   },
   {
    "fieldname": "ai_reviews",
    "fieldtype": "Table",
    "label": "Copilot Review History",
    "options": "Content Item AI Review",
-   "read_only": 1
+   "read_only": 1,
+   "permlevel": 1
   }
  ],
  "icon": "tickets",
  "idx": 0,
  "links": [],
- "modified": "2026-08-13 12:12:00",
+ "modified": "2026-12-23 15:00:00",
  "modified_by": "Administrator",
  "module": "ODA Marketing",
  "name": "Content Item",
@@ -356,16 +370,16 @@
    "write": 1
   },
   {
-   "create": 0,
-   "delete": 0,
-   "email": 1,
-   "export": 1,
-   "print": 1,
+   "permlevel": 1,
    "read": 1,
-   "report": 1,
-   "role": "All",
-   "share": 0,
-   "write": 1
+   "write": 1,
+   "role": "System Manager"
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "write": 1,
+   "role": "Marketing Lead"
   }
  ],
  "search_fields": "title, content_type, description, status",

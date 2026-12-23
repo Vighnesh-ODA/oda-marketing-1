@@ -1,0 +1,114 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-23 12:00:00",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "content_type",
+  "source_url",
+  "column_break_1",
+  "published_on",
+  "human_written",
+  "is_active",
+  "content_section",
+  "content"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Title",
+   "reqd": 1
+  },
+  {
+   "default": "Blog",
+   "fieldname": "content_type",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Format",
+   "link_filters": "[[\"Content Item Option\",\"option_type\",\"=\",\"Format\"]]",
+   "options": "Content Item Option",
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_url",
+   "fieldtype": "Data",
+   "label": "Published URL",
+   "options": "URL"
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "published_on",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Published On"
+  },
+  {
+   "default": "0",
+   "description": "Confirm that a person wrote this post. AI-written text must not be used as a style example.",
+   "fieldname": "human_written",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Written by a Person"
+  },
+  {
+   "default": "0",
+   "description": "The newest active posts of a format are sent to the configured AI provider as style examples.",
+   "fieldname": "is_active",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Use as Style Example"
+  },
+  {
+   "fieldname": "content_section",
+   "fieldtype": "Section Break",
+   "label": "Post Text"
+  },
+  {
+   "description": "Paste the full post as plain text or Markdown.",
+   "fieldname": "content",
+   "fieldtype": "Long Text",
+   "label": "Content",
+   "reqd": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-23 12:00:00",
+ "modified_by": "Administrator",
+ "module": "ODA Marketing",
+ "name": "ODA Style Reference",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Marketing Lead",
+   "write": 1
+  }
+ ],
+ "sort_field": "published_on",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "title",
+ "show_title_field_in_link": 1,
+ "track_changes": 1
+}

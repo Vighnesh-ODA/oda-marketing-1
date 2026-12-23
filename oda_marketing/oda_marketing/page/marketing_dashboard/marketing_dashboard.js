@@ -42,11 +42,11 @@ class MarketingOperationsDashboard {
 	setup_header_actions() {
 		this.page.set_secondary_action(__("Refresh"), () => {
 			this.fetch_data();
-		}, "octicon octicon-sync");
+		}, "refresh-cw");
 
 		this.page.set_primary_action(__("View Content Items"), () => {
 			frappe.set_route("List", "Content Item");
-		}, "octicon octicon-checklist");
+		}, "list-checks");
 	}
 
 	render_layout() {
@@ -92,7 +92,7 @@ class MarketingOperationsDashboard {
 							<span class="active-filter-badge" id="active-filter-summary">All Records</span>
 						</div>
 						<div>
-							<button class="btn btn-xs btn-default btn-reset" id="btn-reset-filters">
+							<button class="btn btn-xs btn-default dashboard-reset-btn" id="btn-reset-filters">
 								<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -1px; margin-right: 3px;"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
 								Reset Filters
 							</button>
@@ -254,7 +254,7 @@ class MarketingOperationsDashboard {
 							</div>
 							<div>
 								<div class="chart-card-title">Industry Domain Breakdown</div>
-								<div class="chart-card-subtitle">Deliverables across target practice areas</div>
+								<div class="chart-card-subtitle">Deliverables per domain; one with several domains counts in each</div>
 							</div>
 						</div>
 						<div id="chart-domain-breakdown" class="chart-container"></div>

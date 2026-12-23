@@ -5,6 +5,8 @@ import os
 import frappe
 from frappe.utils.password import get_decrypted_password
 
+from oda_marketing.oda_marketing.ai_engine.agent_factory import LLMConfigError
+
 
 def get_secret(var_name, default=None):
 	"""
@@ -26,33 +28,44 @@ def get_secret(var_name, default=None):
 	return os.environ.get(var_name, default)
 
 
+DEFAULT_ENDPOINTS = {
+	"OpenAI": "https://api.openai.com/v1",
+	"Anthropic": "https://api.anthropic.com/v1",
+}
+
+
 def get_llm_config():
 	"""
-	Detects configured LLM provider and credentials.
-	Checks Marketing Settings user-selected Env Variable links first,
-	then falls back to standard names (APIM Gateway, OpenAI, Gemini, Anthropic).
-	"""
-	try:
-		settings = frappe.get_single("Marketing Settings")
-		provider = getattr(settings, "ai_provider", None) or "APIM Gateway"
+	Returns provider, endpoint, api_key and model.
 
-		key_var_name = getattr(settings, "ai_api_key_var", None)
-		api_key = get_secret(key_var_name) if key_var_name else None
+	When Marketing Settings names an API key variable, that configuration is used or
+	LLMConfigError is raised. It never falls back to another provider or endpoint, because that
+	would send the key or the draft to a vendor nobody chose.
+	Without a key variable, standard variable names are tried (APIM Gateway, OpenAI, Gemini, Anthropic).
+	"""
+	settings = frappe.get_single("Marketing Settings")
+	key_var_name = getattr(settings, "ai_api_key_var", None)
+
+	if key_var_name:
+		provider = getattr(settings, "ai_provider", None) or "APIM Gateway"
+		api_key = get_secret(key_var_name)
+		if not api_key:
+			raise LLMConfigError("The API key variable selected in Marketing Settings has no value.")
 
 		endpoint_var_name = getattr(settings, "ai_endpoint_var", None)
-		endpoint = get_secret(endpoint_var_name) if endpoint_var_name else None
+		if endpoint_var_name:
+			endpoint = get_secret(endpoint_var_name)
+		else:
+			endpoint = DEFAULT_ENDPOINTS.get(provider)
+		if not endpoint:
+			raise LLMConfigError(f"No endpoint is configured for provider '{provider}' in Marketing Settings.")
 
-		model_name = getattr(settings, "ai_model_name", None) or "gpt-4o"
-
-		if api_key:
-			return {
-				"provider": provider,
-				"endpoint": endpoint or "https://api.openai.com/v1",
-				"api_key": api_key,
-				"model": model_name
-			}
-	except Exception:
-		pass
+		return {
+			"provider": provider,
+			"endpoint": endpoint,
+			"api_key": api_key,
+			"model": getattr(settings, "ai_model_name", None) or "gpt-4o",
+		}
 
 	# Fallback to standard convention names if Marketing Settings fields are not configured
 	apim_url = get_secret("APIM_GATEWAY_URL")

@@ -27,7 +27,7 @@ frappe.listview_settings["Content Item"] = {
 		if (is_lead) {
 			listview.page.add_button(__("Import from Excel"), function() {
 				show_excel_import_dialog(listview);
-			}, "octicon octicon-file-symlink-file");
+			}, { icon: "file-up" });
 
 			listview.page.add_menu_item(__("Download Excel Template"), function() {
 				window.open("/api/method/oda_marketing.oda_marketing.doctype.content_item.content_item.download_content_item_template");
@@ -46,7 +46,7 @@ function show_excel_import_dialog(listview) {
 				options: `
 					<div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 14px 16px; margin-bottom: 12px;">
 						<div style="font-weight: 600; color: #1E293B; margin-bottom: 4px; font-size: 13px;">
-							<i class="octicon octicon-info" style="color: #4F46E5; margin-right: 6px;"></i> Import Instructions
+							${frappe.utils.icon("info", "sm")} Import Instructions
 						</div>
 						<div style="color: #64748B; font-size: 12px; line-height: 1.5;">
 							• Upload your <code>.xlsx</code> or <code>.csv</code> spreadsheet with deliverable details.<br>
@@ -55,7 +55,7 @@ function show_excel_import_dialog(listview) {
 						</div>
 						<div style="margin-top: 10px;">
 							<a href="/api/method/oda_marketing.oda_marketing.doctype.content_item.content_item.download_content_item_template" target="_blank" class="btn btn-xs btn-default" style="font-weight: 600; color: #4F46E5;">
-								<i class="octicon octicon-download"></i> Download Excel Template (.xlsx)
+								${frappe.utils.icon("download", "sm")} Download Excel Template (.xlsx)
 							</a>
 						</div>
 					</div>

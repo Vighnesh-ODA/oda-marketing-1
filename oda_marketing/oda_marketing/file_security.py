@@ -15,7 +15,16 @@ def resolve_site_file(file_url, max_bytes, attached_to=None):
 	if not path.startswith(("/files/", "/private/files/")):
 		frappe.throw(_("The file must be a site attachment."), frappe.ValidationError)
 
-	file_name = frappe.db.get_value("File", {"file_url": path}, "name")
+	# Several File records can share one file_url, so look for the one attached to this document first.
+	file_name = None
+	if attached_to:
+		file_name = frappe.db.get_value(
+			"File",
+			{"file_url": path, "attached_to_doctype": attached_to[0], "attached_to_name": attached_to[1]},
+			"name",
+		)
+	if not file_name:
+		file_name = frappe.db.get_value("File", {"file_url": path}, "name")
 	if not file_name:
 		return None, None
 

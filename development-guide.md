@@ -169,7 +169,7 @@ Setup is additive: it creates missing options/templates/workflow/dashboard defau
 and preserves existing prompts and administrator customizations. Schema/data changes
 must use a forward patch when existing records need transformation.
 
-Database tests must use `FrappeTestCase` and transaction rollback. Never call
+Database tests must use `IntegrationTestCase` and transaction rollback. Never call
 `run_setup()` from test setup, delete site-wide records, or commit test transactions.
 Run tests on a development/test site rather than a production site.
 
@@ -186,5 +186,5 @@ Run tests on a development/test site rather than a production site.
   `assigned_to` and `reviewer_technical`; do not add database roles for them.
 - [x] **Keep server-side checks authoritative**: client scripts are not permission
   boundaries; retain Planned-state privacy and AI field integrity checks.
-- [x] **Update tests, `memory/`, and root `FLOW_DIAGRAM.txt`** for architectural,
+- [x] **Update tests, `.memory/`, and root `FLOW_DIAGRAM.txt`** for architectural,
   schema, or functional changes.

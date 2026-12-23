@@ -61,7 +61,7 @@
    "label": "Description"
   }
  ],
- "icon": "octicon octicon-calendar",
+ "icon": "calendar",
  "idx": 0,
  "links": [
   {
@@ -69,7 +69,7 @@
    "link_fieldname": "content_calendar"
   }
  ],
- "modified": "2026-08-03 00:05:00",
+ "modified": "2026-12-23 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "ODA Marketing",
  "name": "Content Calendar",

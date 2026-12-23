@@ -1,25 +1,34 @@
 {
- "app": "oda_marketing",
+ "creation": "2026-12-23 13:00:00.000000",
  "docstatus": 0,
- "doctype": "Workspace Sidebar",
- "header_icon": "megaphone",
  "idx": 0,
+ "modified": "2026-12-23 14:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "standard": 1,
+ "app": "oda_marketing",
+ "doctype": "Sidebar",
+ "header_icon": "megaphone",
+ "module": "ODA Marketing",
+ "name": "ODA Marketing",
+ "title": "ODA Marketing",
  "items": [
   {
    "child": 0,
-   "collapsible": 0,
-   "icon": "list-checks",
+   "collapsible": 1,
+   "icon": "house",
    "indent": 0,
    "keep_closed": 0,
-   "label": "Content Execution",
-   "link_type": "DocType",
+   "label": "Home",
+   "link_to": "ODA Marketing",
+   "link_type": "Workspace",
    "show_arrow": 0,
-   "type": "Section Break"
+   "type": "Link"
   },
   {
    "child": 0,
    "collapsible": 1,
-   "icon": "dashboard",
+   "icon": "layout-dashboard",
    "indent": 0,
    "keep_closed": 0,
    "label": "Marketing Dashboard",
@@ -43,17 +52,6 @@
   {
    "child": 0,
    "collapsible": 1,
-   "icon": "settings",
-   "indent": 0,
-   "keep_closed": 0,
-   "label": "Setup",
-   "link_type": "DocType",
-   "show_arrow": 0,
-   "type": "Section Break"
-  },
-  {
-   "child": 0,
-   "collapsible": 1,
    "icon": "calendar",
    "indent": 0,
    "keep_closed": 0,
@@ -66,6 +64,16 @@
   {
    "child": 0,
    "collapsible": 1,
+   "icon": "settings",
+   "indent": 1,
+   "keep_closed": 0,
+   "label": "Setup",
+   "show_arrow": 0,
+   "type": "Section Break"
+  },
+  {
+   "child": 1,
+   "collapsible": 1,
    "icon": "tag",
    "indent": 0,
    "keep_closed": 0,
@@ -76,7 +84,31 @@
    "type": "Link"
   },
   {
-   "child": 0,
+   "child": 1,
+   "collapsible": 1,
+   "icon": "scroll-text",
+   "indent": 0,
+   "keep_closed": 0,
+   "label": "Copilot Prompts",
+   "link_to": "Copilot Prompt",
+   "link_type": "DocType",
+   "show_arrow": 0,
+   "type": "Link"
+  },
+  {
+   "child": 1,
+   "collapsible": 1,
+   "icon": "book-open",
+   "indent": 0,
+   "keep_closed": 0,
+   "label": "ODA Style References",
+   "link_to": "ODA Style Reference",
+   "link_type": "DocType",
+   "show_arrow": 0,
+   "type": "Link"
+  },
+  {
+   "child": 1,
    "collapsible": 1,
    "icon": "settings",
    "indent": 0,
@@ -88,7 +120,7 @@
    "type": "Link"
   },
   {
-   "child": 0,
+   "child": 1,
    "collapsible": 1,
    "icon": "key",
    "indent": 0,
@@ -99,11 +131,5 @@
    "show_arrow": 0,
    "type": "Link"
   }
- ],
- "modified": "2026-08-24 17:28:04.231909",
- "modified_by": "Administrator",
- "name": "ODA Marketing",
- "owner": "Administrator",
- "standard": 1,
- "title": "ODA Marketing"
+ ]
 }

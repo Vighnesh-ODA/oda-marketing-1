@@ -48,6 +48,7 @@ CONTENT WORKFLOW
 Allowed workflow roles are real Frappe roles; Content Item server checks further
 restrict each action to the assigned writer/reviewer, Lead, or eligible publisher.
 Writers cannot review or publish their own item.
+Fields each document role may change per state: EDITABLE_FIELDS in content_item.py.
 
 
 OPTIONAL AI COPILOT
@@ -64,15 +65,22 @@ Reviewer action: In Review
        v
   [ Queued ] -> [ In Progress ]
        |              |
-       |              +--> Stage 1: prompt-generation subagent
-       |              |       deterministic fallback on prompt-generation failure
-       |              +--> Stage 2: evaluator
+       |              +--> Load the system prompt from Copilot Prompt records
+       |              |       (base + criteria of the format or default + fixed guard;
+       |              |       built-in files are used if a record is missing)
+       |              +--> Formats with Check ODA Style: add active ODA Style References, if any
+       |              +--> Evaluator (one LLM call, outside any row lock)
+       |              +--> Reload the item, keep edits made meanwhile
        |                      |
        |                      +--> [ Completed ]: save score, feedback, history
+       |                      |       (form shows it formatted via feedback_view.py)
        |                      +--> [ Failed ]: show retryable error
        |
        +--> Hourly recovery marks active jobs older than 30 minutes Failed,
             invalidates their token, and notifies the requester
+
+AI result fields are permlevel 1 (Leads only). Writers and reviewers get their own
+feedback through the form's onload data.
 
 Realtime stage updates are sent to the requester; the client reloads the Content
 Item after completion. Role-scoped serialization keeps writer/reviewer feedback,
@@ -97,6 +105,7 @@ HOURLY SLA JOB
        +--> During business hours [start, end):
               due-date reminders at configured/item offsets
               overdue notices for Late items
+              Planned items are never emailed
               one reminder/notice per item per date
               recipients: assigned writer and reviewer
 
@@ -108,8 +117,10 @@ The site timezone determines today/current hour. Default business hours are
 SUPPORTING SURFACES
 -------------------
 
-  Content Item Option (Format / Industry Domain)
+  Content Item Option (Format: one per item / Industry Domain: one or more per item)
        +--> format dropdowns and optional format publisher
+  ODA Style Reference (Leads only)
+       +--> human-written posts used as style examples in blog reviews
   Content Calendar
        +--> date-range validation and dashboard filters
   Marketing Settings
