@@ -26,7 +26,8 @@ and `reviewer_technical`, not separate database roles.
   `Not Started`, `Queued`, `In Progress`, `Completed`, and `Failed` are informational
   review statuses; a score never blocks or changes workflow state.
 - Attachments are resolved through Frappe File records under site file storage and
-  are size-limited. Import accepts CSV/XLSX File records.
+  are size-limited. Content Items accept only Markdown, images, and web links, from
+  the draft fields and the sidebar alike. Import accepts CSV/XLSX File records.
 - Dashboard metrics use database aggregations and support calendar, date, format,
   domain, and risk filters.
 
@@ -97,3 +98,30 @@ site-wide deletes or explicit commits to test setup.
 ## License
 
 Proprietary — Optimum Data Analytics Private Limited © 2026. All rights reserved.
+
+## Docker
+
+`Dockerfile` builds one image with Frappe 16.68.0 and this app; `compose.yaml` runs it with MariaDB
+and Redis. The build uses the files in this folder, so check out the branch you want first.
+
+```bash
+cp .env.example .env          # then set DB_ROOT_PASSWORD and ADMIN_PASSWORD
+docker compose build
+docker compose up -d
+docker compose logs -f setup-site   # the first start creates the site
+```
+
+Open http://localhost:8081 and log in as `Administrator`.
+
+To release a new version, back up, change `IMAGE_TAG`, then build and start again. `setup-site` migrates
+the site on every start:
+
+```bash
+docker compose exec backend bench --site dev.localhost backup --with-files
+docker compose cp backend:/home/frappe/frappe-bench/sites/dev.localhost/private/backups ./backups
+docker compose build && docker compose up -d
+```
+
+- Data lives in the `sites` and `db-data` volumes. `docker compose down -v` deletes it.
+- Keep a copy of `sites/<site>/site_config.json`. Its encryption key is needed to read the saved API keys.
+- On a server, set `SITE_NAME`, `SITE_URL` and, behind an HTTPS proxy, `BEHIND_HTTPS_PROXY=on`.

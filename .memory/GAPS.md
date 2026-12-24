@@ -49,3 +49,9 @@ The tables describe the state before the fixes.
 | G23 | `content_items_import.csv` has work email addresses committed. |
 | G24 | The workflow state Approved has `allow_edit` = Marketing Lead, so the form should be read-only there for a non-Lead format publisher, who must enter `published_url` to publish. The server allows it. Not checked in a browser. |
 | G25 | Fixed 2026-12-23: octicons, `/app` routes, old Workspace Sidebar, invalid workspace options and dashboard CSS that restyled Frappe's own `.btn-reset` did not match Frappe 16.68. |
+| G26 | Fixed 2026-12-24: the sidebar, drag and drop and the API could attach any file type to a Content Item; only the three draft fields were checked. |
+| G27 | Open, confirmed 2026-12-24: a writer can delete the draft File from the sidebar while the item is In Review. The field lock does not cover File deletion; needs an `on_trash` hook on File. |
+| G28 | Fixed 2026-12-24: saving a reviewed item from the form failed with "managed by the Copilot", because datetimes sent back as text were compared with datetime objects. Tests that call `doc.save()` directly miss this; use the JSON round trip in `TestSavingAfterAReview`. |
+| G29 | Fixed 2026-12-24: leftover records in the retired `Desktop Icon` and `Workspace Sidebar` DocTypes (see `frappe/desk/RETIRING.md`). `oda_marketing/desktop_icon/` stays only for sites still on the icon grid; delete it when Frappe removes the grid. |
+| G30 | Fixed 2026-12-24: the Marketing Dashboard used the deprecated `frappe.Chart`; it now uses `frappe.ui.chart` with the native (not legacy) config. Charts render in a shadow root, so page CSS cannot style them. |
+| G31 | Fixed 2026-12-24: "Resubmit Draft" failed for the writer when reviewer Copilot instructions existed. Workflow actions reload the stored document, form saves send the masked one: a guard must accept both as unchanged. |

@@ -29,13 +29,14 @@ CONTENT WORKFLOW
   [ BRIEFED ] -- assigned writer: Start Work; stamp brief_accepted_on
        |
        v
-  [ IN PROGRESS ] -- writer updates draft and notes
+  [ IN PROGRESS ] -- writer updates draft and notes (any attachment: Markdown, image or web link)
        |              Due Date remains lead-controlled
        | Submit for Review (primary draft required)
        v
   [ IN REVIEW ] -- assigned reviewer: Approve or Request Changes
        |                                       |
-       | Approve                               | Request Changes
+       | Approve                               | Request Changes (popup: new
+       |                                       | revision notes required each round)
        v                                       v
   [ APPROVED ]                            [ IN REVISION ]
        |                                       |

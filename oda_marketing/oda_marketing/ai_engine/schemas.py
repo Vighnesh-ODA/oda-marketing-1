@@ -61,13 +61,13 @@ class EvaluationResult(BaseModel):
         default=None,
         description="Model's own verdict. Informational only; the app recomputes it from overall_score.",
     )
-    key_strengths: list[str] = Field(default_factory=list, description="Short list of strengths.")
-    critical_flaws: list[str] = Field(default_factory=list, description="Short list of revision items.")
+    key_strengths: list[str] = Field(default_factory=list, description="Strengths, one short sentence each.")
+    critical_flaws: list[str] = Field(default_factory=list, description="Revision items, most important first, one or two short sentences each.")
     style_findings: list[StyleFinding] = Field(
         default_factory=list,
         description="Style and tone mismatches. Leave empty unless the instructions ask for a style check.",
     )
-    actionable_feedback: str = Field(default="", description="Markdown feedback for the content writer.")
+    actionable_feedback: str = Field(default="", description="Short overall summary for the author. Do not repeat key_strengths or critical_flaws.")
 
     @field_validator(
         "overall_score",

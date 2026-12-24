@@ -8,6 +8,8 @@ import frappe
 
 
 def execute():
+	if not frappe.db.table_exists("Desktop Icon"):
+		return
 	frappe.db.set_value(
 		"Desktop Icon",
 		{"app": "oda_marketing", "link": "/app/oda-marketing"},

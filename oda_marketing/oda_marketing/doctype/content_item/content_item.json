@@ -32,6 +32,7 @@
   "notes",
   "feedback_section",
   "revision_feedback_notes",
+  "revision_notes_given_on",
   "reviewer_copilot_instructions",
   "ai_section",
   "ai_score",
@@ -213,9 +214,18 @@
    "label": "Feedback & Revisions"
   },
   {
+   "description": "What the reviewer asked for when requesting changes.",
    "fieldname": "revision_feedback_notes",
    "fieldtype": "Small Text",
    "label": "Revision Feedback / Notes"
+  },
+  {
+   "fieldname": "revision_notes_given_on",
+   "fieldtype": "Datetime",
+   "hidden": 1,
+   "label": "Revision Notes Given On",
+   "no_copy": 1,
+   "read_only": 1
   },
   {
    "fieldname": "reviewer_copilot_instructions",
@@ -326,7 +336,7 @@
  "icon": "tickets",
  "idx": 0,
  "links": [],
- "modified": "2026-12-23 15:00:00",
+ "modified": "2026-12-24 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "ODA Marketing",
  "name": "Content Item",

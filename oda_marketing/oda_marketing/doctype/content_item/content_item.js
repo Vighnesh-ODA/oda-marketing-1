@@ -1,6 +1,30 @@
 // Copyright (c) 2026, Optimum Data Analytics and contributors
 // For license information, please see license.txt
 
+// Keep in sync with ALLOWED_EXTENSIONS in file_security.py, which enforces this on the server.
+const ALLOWED_FILE_TYPES = [".md", ".markdown", ".png", ".svg", ".jpeg", ".jpg", ".webp", ".gif"];
+
+// Offer only allowed file types in the draft fields and the sidebar's Attachments button.
+function restrict_file_pickers(frm) {
+	["content_file_1", "content_file_2", "content_file_3"].forEach(field => {
+		frm.set_df_property(field, "options", { restrictions: { allowed_file_types: ALLOWED_FILE_TYPES } });
+	});
+
+	const attachments = frm.attachments;
+	if (!attachments) return;
+	// Frappe's own new_attachment has no option for file types.
+	attachments.new_attachment = (fieldname) => new frappe.ui.FileUploader({
+		doctype: frm.doctype,
+		docname: frm.docname,
+		fieldname,
+		frm,
+		folder: "Home/Attachments",
+		make_attachments_public: frm.meta.make_attachments_public,
+		restrictions: { allowed_file_types: ALLOWED_FILE_TYPES },
+		on_success: (file_doc) => attachments.attachment_uploaded(file_doc)
+	});
+}
+
 function queueCopilotReview(frm, method, args, message) {
 	frappe.show_progress(__("Marketing Copilot Review"), 5, 100, __("Queuing AI Copilot review..."));
 	frappe.call({
@@ -41,6 +65,8 @@ const COPILOT_REPORT_CSS = `
 .copilot-report-track > div { height: 100%; border-radius: 3px; }
 .copilot-report-section { margin-top: 18px; padding-left: 12px; border-left: 3px solid var(--border-color); overflow-wrap: anywhere; }
 .copilot-report-title { font-weight: 600; font-size: 14px; margin-bottom: 6px; }
+summary.copilot-report-title { cursor: pointer; margin-bottom: 0; }
+details[open] > summary.copilot-report-title { margin-bottom: 6px; }
 .copilot-report-section h5 { font-size: 13px; font-weight: 600; margin: 12px 0 4px; }
 .copilot-report-section ul, .copilot-report-section ol { padding-left: 20px; margin-bottom: 8px; }
 .copilot-report-section li { margin-bottom: 4px; }
@@ -61,11 +87,13 @@ function copilot_report_html(report) {
 			<div class="copilot-report-bar-label"><span>${esc(__(label))}</span><b>${esc(value)}%</b></div>
 			<div class="copilot-report-track"><div style="width: ${Number(value)}%; background: ${color(value)};"></div></div>
 		</div>`).join("");
-	const sections = (report.sections || []).map(({ title, tone, html }) => `
-		<div class="copilot-report-section" style="border-left-color: var(--${esc(tone)}-500);">
-			${title ? `<div class="copilot-report-title">${esc(__(title))}</div>` : ""}
-			${html}
-		</div>`).join("");
+	const sections = (report.sections || []).map(({ title, tone, html, collapsed }) => {
+		const style = `class="copilot-report-section" style="border-left-color: var(--${esc(tone)}-500);"`;
+		if (collapsed) {
+			return `<details ${style}><summary class="copilot-report-title">${esc(__(title))}</summary>${html}</details>`;
+		}
+		return `<div ${style}>${title ? `<div class="copilot-report-title">${esc(__(title))}</div>` : ""}${html}</div>`;
+	}).join("");
 
 	return `
 		<div class="copilot-report">
@@ -163,6 +191,7 @@ frappe.ui.form.on("Content Item", {
 			});
 		}
 
+		restrict_file_pickers(frm);
 		frm.trigger("apply_role_field_permissions");
 		frm.trigger("filter_workflow_actions");
 		frm.trigger("update_description_inline_counter");
@@ -313,6 +342,56 @@ frappe.ui.form.on("Content Item", {
 		frm.refresh_field("ai_reviews");
 	},
 
+	// Request Changes: ask for the notes first. Rejecting the promise cancels the workflow action.
+	before_workflow_action(frm) {
+		if (frm.selected_workflow_action !== "Request Changes") return;
+		frappe.dom.unfreeze();
+		return new Promise((resolve, reject) => {
+			let saved = false;
+			const dialog = new frappe.ui.Dialog({
+				title: __("Request Changes"),
+				fields: [{
+					fieldname: "notes",
+					fieldtype: "Small Text",
+					label: __("Revision Notes"),
+					reqd: 1,
+					description: __("Tell the writer what to change. The notes appear under Feedback & Revisions."),
+					// Only notes already entered in this review round, not those of an earlier one
+					default: frm.doc.revision_notes_given_on ? frm.doc.revision_feedback_notes : ""
+				}],
+				primary_action_label: __("Request Changes"),
+				primary_action({ notes }) {
+					if (!(notes || "").trim()) {
+						frappe.msgprint(__("Please enter the revision notes."));
+						return;
+					}
+					dialog.disable_primary_action();
+					frappe.xcall(
+						"oda_marketing.oda_marketing.doctype.content_item.content_item.save_revision_notes",
+						{ docname: frm.doc.name, notes }
+					).then(() => {
+						saved = true;
+						dialog.hide();
+						frappe.dom.freeze();
+						resolve();
+					}).catch(() => dialog.enable_primary_action());
+				}
+			});
+			dialog.onhide = () => {
+				if (saved) return;
+				frappe.dom.freeze(); // Frappe unfreezes once more when the action ends
+				frm.selected_workflow_action = null;
+				reject();
+			};
+			dialog.show();
+		});
+	},
+
+	// What this user may edit depends on the state, and the server sends that only when loading.
+	after_workflow_action(frm) {
+		return frm.reload_doc();
+	},
+
 	validate(frm) {
 		const desc_val = frm.doc.description || frm.doc.topic;
 		if (desc_val && String(desc_val).trim().length > 500) {
@@ -347,11 +426,10 @@ frappe.ui.form.on("Content Item", {
 			return true;
 		}
 
-		const allowed_extensions = [".md", ".markdown", ".png", ".svg", ".jpeg", ".jpg", ".webp", ".gif"];
 		const url_path = val_str.split("?")[0].split("#")[0];
 		const ext = url_path.substring(url_path.lastIndexOf(".")).toLowerCase();
 
-		if (!allowed_extensions.includes(ext)) {
+		if (!ALLOWED_FILE_TYPES.includes(ext)) {
 			frappe.msgprint(__("<b>{0}</b> has an unsupported file format (<code>{1}</code>).<br>Only <b>Markdown files (.md, .markdown)</b>, <b>Images (.png, .svg, .jpeg, .jpg, .webp)</b>, or <b>Web links (http/https)</b> are permitted.<br><span style='color: #dc2626; font-weight: 600;'>PDF, DOCX, and other file formats are restricted.</span>", [label, ext || val_str]));
 			return false;
 		}

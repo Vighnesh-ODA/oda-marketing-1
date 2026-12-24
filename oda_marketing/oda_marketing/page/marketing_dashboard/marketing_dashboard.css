@@ -314,43 +314,6 @@
 	overflow: visible;
 }
 
-.marketing-dashboard-wrapper .chart-container .frappe-chart {
-	width: 100%;
-}
-
-.marketing-dashboard-wrapper .chart-container svg {
-	width: 100% !important;
-	max-width: 100% !important;
-	overflow: visible !important;
-}
-
-/* Dedicated sizing & centering for Workflow Pipeline Funnel */
-#chart-status-funnel {
-	min-height: 290px;
-	display: flex;
-	justify-content: center;
-	align-items: center;
-}
-
-#chart-status-funnel .frappe-chart {
-	display: flex;
-	justify-content: center;
-	align-items: center;
-}
-
-#chart-status-funnel svg.frappe-chart-graphic {
-	height: 290px !important;
-	max-height: 290px;
-	margin: 0 auto;
-	display: block;
-}
-
-/* Hide SVG built-in clipped legend for funnel */
-#chart-status-funnel .chart-legend,
-#chart-status-funnel .legend-group {
-	display: none !important;
-}
-
 /* Responsive Custom Legend for Funnel */
 .dashboard-custom-legend {
 	display: flex;

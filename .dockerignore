@@ -1,0 +1,8 @@
+# Only what the app needs goes into the image: no Git history, notes, import data or .env files.
+*
+!oda_marketing/
+!pyproject.toml
+!README.md
+!license.txt
+**/__pycache__
+**/*.pyc

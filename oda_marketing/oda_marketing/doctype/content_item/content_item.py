@@ -6,9 +6,10 @@ import re
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import add_days, cint, get_datetime, getdate, nowdate, now_datetime, get_url
+from frappe.utils import add_days, cint, flt, get_datetime, getdate, nowdate, now_datetime, get_url
 
 from oda_marketing.oda_marketing.ai_engine.feedback_view import build_report
+from oda_marketing.oda_marketing.file_security import get_unsupported_extension
 
 # Fields only a non-author Lead may change, unless EDITABLE_FIELDS grants an exception.
 LOCKED_FIELDS = (
@@ -122,6 +123,7 @@ class ContentItem(Document):
 		self.validate_creation_permissions()
 		self.validate_field_edit_permissions()
 		self.validate_ai_fields()
+		self.stamp_revision_notes()
 		self.validate_workflow_transition_permissions()
 		self.sync_status_with_workflow()
 		self.validate_due_date_with_publish_date()
@@ -370,6 +372,10 @@ class ContentItem(Document):
 			else:
 				persisted_value = before.get(fieldname) if before else None
 				visible_value = visible_before.get(fieldname)
+				if fieldname == "ai_review_started_on":
+					current, persisted_value, visible_value = map(
+						self._comparable_datetime, (current, persisted_value, visible_value)
+					)
 				changed = before and current != persisted_value and current != visible_value
 				if (
 					before
@@ -395,8 +401,13 @@ class ContentItem(Document):
 				)
 
 		if before:
-			expected_instructions = visible_before.get("reviewer_copilot_instructions")
-			if self.get("reviewer_copilot_instructions") != expected_instructions and role not in ("Reviewer", "Lead"):
+			# A form save sends what the user can see (blank for a writer); a workflow action reloads
+			# the stored value. Neither is an edit.
+			unchanged = {
+				before.get("reviewer_copilot_instructions") or "",
+				visible_before.get("reviewer_copilot_instructions") or "",
+			}
+			if (self.get("reviewer_copilot_instructions") or "") not in unchanged and role not in ("Reviewer", "Lead"):
 				frappe.throw(
 					_("Only the assigned reviewer or a Marketing Lead can edit Copilot reviewer instructions."),
 					frappe.PermissionError,
@@ -406,10 +417,19 @@ class ContentItem(Document):
 
 	def _review_row_key(self, row):
 		get_value = row.get if hasattr(row, "get") else lambda key: getattr(row, key, None)
-		return tuple(
-			get_value(key)
-			for key in ("name", "review_type", "review_datetime", "score", "status", "feedback")
+		return (
+			get_value("name"),
+			get_value("review_type"),
+			self._comparable_datetime(get_value("review_datetime")),
+			flt(get_value("score")),
+			get_value("status") or "",
+			get_value("feedback") or "",
 		)
+
+	@staticmethod
+	def _comparable_datetime(value):
+		"""The form sends datetimes back as text, the database returns datetime objects."""
+		return str(get_datetime(value)) if value else None
 
 	def sync_status_with_workflow(self):
 		wf_state = getattr(self, "workflow_state", None)
@@ -447,34 +467,17 @@ class ContentItem(Document):
 
 	def validate_attachment_file_formats(self):
 		"""Restricts attachment fields to Markdown files (.md, .markdown), Images (.png, .svg, .jpeg, .jpg, .webp, .gif), or web links (http/https). PDF, DOCX, and other formats are restricted."""
-		allowed_extensions = {".md", ".markdown", ".png", ".svg", ".jpeg", ".jpg", ".webp", ".gif"}
 		attachment_fields = [
 			("content_file_1", "Primary Content Draft"),
 			("content_file_2", "Supporting Asset 1"),
 			("content_file_3", "Supporting Asset 2")
 		]
 
-		import urllib.parse
-		import os
-
 		for fieldname, label in attachment_fields:
-			val = getattr(self, fieldname, None)
-			if not val:
-				continue
-			val_str = str(val).strip()
-			if not val_str:
-				continue
-
-			val_lower = val_str.lower()
-			if val_lower.startswith("http://") or val_lower.startswith("https://"):
-				continue
-
-			path = urllib.parse.urlparse(val_str).path
-			ext = os.path.splitext(path)[1].lower()
-
-			if ext not in allowed_extensions:
+			ext = get_unsupported_extension(getattr(self, fieldname, None))
+			if ext:
 				frappe.throw(
-					_("<b>{0}</b> has an unsupported file format (<code>{1}</code>). Only <b>Markdown files (.md, .markdown)</b>, <b>Images (.png, .svg, .jpeg, .jpg, .webp)</b>, or <b>Web Links (http/https)</b> are allowed. (PDF, DOCX, and other formats are restricted).").format(label, ext or val_str),
+					_("<b>{0}</b> has an unsupported file format (<code>{1}</code>). Only <b>Markdown files (.md, .markdown)</b>, <b>Images (.png, .svg, .jpeg, .jpg, .webp)</b>, or <b>Web Links (http/https)</b> are allowed. (PDF, DOCX, and other formats are restricted).").format(label, frappe.utils.escape_html(ext)),
 					frappe.ValidationError
 				)
 
@@ -487,7 +490,28 @@ class ContentItem(Document):
 		if getattr(self, "workflow_state", None) == "In Review" and not self.reviewer_technical:
 			frappe.throw(_("<b>Reviewer</b> must be assigned before submitting for Review."))
 
+	def stamp_revision_notes(self):
+		"""Record when notes were given in the current review round. Never taken from the client."""
+		before = self.get_doc_before_save()
+		if not before:
+			self.revision_notes_given_on = None
+			return
+		self.revision_notes_given_on = before.revision_notes_given_on
+		if before.workflow_state == "In Review":
+			notes_changed = (self.revision_feedback_notes or "") != (before.revision_feedback_notes or "")
+			if notes_changed or self.flags.revision_notes_given:
+				self.revision_notes_given_on = now_datetime()
+		elif self.workflow_state == "In Review":
+			self.revision_notes_given_on = None  # a new round needs new notes
+
 	def validate_revision_notes(self):
+		before = self.get_doc_before_save()
+		if before and before.workflow_state == "In Review" and self.workflow_state == "In Revision":
+			if not (self.revision_feedback_notes or "").strip() or not self.revision_notes_given_on:
+				frappe.throw(
+					_("Revision notes are required to request changes. Open the item and choose <b>Request Changes</b> to enter them."),
+					title=_("Revision Notes Required"),
+				)
 		if getattr(self, "workflow_state", None) == "In Revision" and not getattr(self, "revision_feedback_notes", None):
 			frappe.throw(_("<b>Revision Feedback / Notes</b> are mandatory when requesting revisions."))
 
@@ -1052,6 +1076,23 @@ def download_content_item_template():
 	frappe.response["filename"] = "Content_Item_Import_Template.xlsx"
 	frappe.response["filecontent"] = output.getvalue()
 	frappe.response["type"] = "binary"
+
+
+@frappe.whitelist(methods=["POST"])
+def save_revision_notes(docname: str, notes: str):
+	"""Save the notes from the Request Changes popup. The workflow action itself follows in the form."""
+	doc = frappe.get_doc("Content Item", docname)
+	doc.check_permission("write")
+	if doc.get_user_effective_role() not in ("Reviewer", "Lead"):
+		frappe.throw(_("Only the assigned Reviewer or a Marketing Lead can request changes."), frappe.PermissionError)
+	if doc.workflow_state != "In Review":
+		frappe.throw(_("Changes can only be requested while the item is In Review."))
+	notes = (notes or "").strip()
+	if not notes:
+		frappe.throw(_("Revision notes are required to request changes."), title=_("Revision Notes Required"))
+	doc.revision_feedback_notes = notes
+	doc.flags.revision_notes_given = True
+	doc.save()
 
 
 @frappe.whitelist(methods=["POST"])

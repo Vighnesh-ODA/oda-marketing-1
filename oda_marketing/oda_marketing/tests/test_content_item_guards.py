@@ -1,17 +1,23 @@
 # Copyright (c) 2026, Optimum Data Analytics and contributors
 # For license information, please see license.txt
 
+import json
 import os
+from contextlib import suppress
 from datetime import datetime
+from io import BytesIO
 from unittest.mock import patch
 
 import frappe
+from frappe.model.workflow import apply_workflow
 from frappe.tests import IntegrationTestCase
-from frappe.utils import add_days, nowdate
+from frappe.utils import add_days, get_datetime, nowdate
+from pypdf import PdfWriter
 
 from oda_marketing.oda_marketing.doctype.content_item.content_item import (
 	download_content_item_template,
 	import_content_items_from_excel,
+	save_revision_notes,
 	send_overdue_sla_notifications,
 )
 from oda_marketing.oda_marketing.file_security import resolve_site_file
@@ -243,6 +249,184 @@ class TestImportAndFiles(GuardTestCase):
 				resolve_site_file("/files/guard_shared.md", 1000, ("Content Item", "someone-else"))
 		finally:
 			os.remove(path)
+
+
+class TestRevisionNotes(GuardTestCase):
+	def as_user(self, user, function, *args):
+		frappe.set_user(user)
+		try:
+			return function(*args)
+		finally:
+			frappe.set_user("Administrator")
+
+	def request_changes(self, user, item):
+		"""What the form does after the popup, and what the list view and API do without it."""
+		return self.as_user(user, apply_workflow, frappe.get_doc("Content Item", item.name), "Request Changes")
+
+	def test_reviewer_and_lead_request_changes_with_notes(self):
+		for user in (TEST_REVIEWER, TEST_LEAD):
+			with self.subTest(user=user):
+				item = self.item("In Review")
+				self.as_user(user, save_revision_notes, item.name, "  Fix section 2\nand the title ")
+				self.request_changes(user, item)
+				item.reload()
+				self.assertEqual(item.workflow_state, "In Revision")
+				self.assertEqual(item.revision_feedback_notes, "Fix section 2\nand the title")
+
+	def test_changes_cannot_be_requested_without_notes(self):
+		item = self.item("In Review")
+		self.assertRaisesRegex(frappe.ValidationError, "notes are required", self.request_changes, TEST_REVIEWER, item)
+		for blank in ("", "   "):
+			with self.assertRaisesRegex(frappe.ValidationError, "notes are required"):
+				self.as_user(TEST_REVIEWER, save_revision_notes, item.name, blank)
+
+	def test_each_round_needs_new_notes(self):
+		item = self.item("In Review")
+		self.as_user(TEST_REVIEWER, save_revision_notes, item.name, "Same problem")
+		self.request_changes(TEST_REVIEWER, item)
+		for action in ("Resubmit Draft", "Submit for Review"):
+			self.as_user(TEST_WRITER, apply_workflow, frappe.get_doc("Content Item", item.name), action)
+		self.assertRaisesRegex(frappe.ValidationError, "notes are required", self.request_changes, TEST_REVIEWER, item)
+		# the reviewer may repeat the same text on purpose
+		self.as_user(TEST_REVIEWER, save_revision_notes, item.name, "Same problem")
+		self.request_changes(TEST_REVIEWER, item)
+		self.assertEqual(frappe.db.get_value("Content Item", item.name, "workflow_state"), "In Revision")
+
+	def test_only_the_reviewer_or_a_lead_during_review(self):
+		item = self.item("In Review")
+		self.assertRaises(frappe.PermissionError, self.as_user, TEST_WRITER, save_revision_notes, item.name, "x")
+		item = self.item("In Progress")
+		self.assertRaises(frappe.ValidationError, self.as_user, TEST_LEAD, save_revision_notes, item.name, "x")
+
+	def test_the_client_cannot_claim_that_notes_were_given(self):
+		item = self.item("In Review", revision_feedback_notes="From an earlier round")
+		saved = self.save_as(TEST_REVIEWER, item, revision_notes_given_on="2026-12-24 10:00:00")
+		self.assertFalse(saved.revision_notes_given_on)
+
+
+class TestSavingAfterAReview(GuardTestCase):
+	def reviewed_item(self):
+		item = self.item()
+		for review_type in ("Writer", "Reviewer"):
+			item.append("ai_reviews", {
+				"review_type": review_type, "score": 18, "status": "Revision Required",
+				"feedback": f"{review_type} feedback", "review_datetime": "2026-12-23 12:57:13.594990",
+			})
+		item.update({"ai_score": 18, "ai_review_status": "Completed", "ai_review_started_on": "2026-12-23 12:56:32.752401"})
+		frappe.flags.in_ai_copilot_review = True
+		try:
+			item.save(ignore_permissions=True)
+		finally:
+			frappe.flags.in_ai_copilot_review = False
+		return item
+
+	def save_like_the_form(self, user, item, change):
+		"""The browser gets the document as JSON and sends all of it back."""
+		frappe.set_user(user)
+		try:
+			sent = json.loads(frappe.as_json(frappe.get_doc("Content Item", item.name)))
+			change(sent)
+			frappe.get_doc(sent).save()
+		finally:
+			frappe.set_user("Administrator")
+		return frappe.get_doc("Content Item", item.name)
+
+	def test_everyone_can_save_a_reviewed_item(self):
+		link = "https://example.com/reference"
+		for user in (TEST_WRITER, TEST_LEAD, "Administrator"):
+			with self.subTest(user=user):
+				item = self.reviewed_item()
+				saved = self.save_like_the_form(user, item, lambda doc: doc.update(content_file_2=link))
+				self.assertEqual(saved.content_file_2, link)
+				self.assertEqual([r.feedback for r in saved.ai_reviews], ["Writer feedback", "Reviewer feedback"])
+				self.assertEqual(saved.ai_review_started_on, item.get("ai_review_started_on") and get_datetime(item.ai_review_started_on))
+
+	def test_reviewer_can_save_a_reviewed_item(self):
+		item = _set_workflow_state(self.reviewed_item(), "In Review")
+		saved = self.save_like_the_form(TEST_REVIEWER, item, lambda doc: doc.update(revision_feedback_notes="Fix it"))
+		self.assertEqual(saved.revision_feedback_notes, "Fix it")
+		self.assertEqual(len(saved.ai_reviews), 2)
+
+	def test_writer_can_act_on_an_item_with_reviewer_instructions(self):
+		item = self.reviewed_item()
+		item.db_set({
+			"reviewer_copilot_instructions": "Check the numbers", "content_file_1": "/files/a.md",
+			"workflow_state": "In Revision", "status": "In Revision", "revision_feedback_notes": "Fix it",
+		})
+		self.save_like_the_form(TEST_WRITER, item, lambda doc: doc.update(content_file_1="/files/b.md"))
+		frappe.set_user(TEST_WRITER)
+		for action in ("Resubmit Draft", "Submit for Review"):
+			apply_workflow(frappe.get_doc("Content Item", item.name), action)
+		frappe.set_user("Administrator")
+		item.reload()
+		self.assertEqual(item.workflow_state, "In Review")
+		self.assertEqual(item.reviewer_copilot_instructions, "Check the numbers")
+		self.assertEqual(len(item.ai_reviews), 2)
+		# Frappe restores the field or our check refuses the save; either way the writer's text is not stored
+		with suppress(frappe.PermissionError):
+			self.save_like_the_form(TEST_WRITER, item, lambda doc: doc.update(reviewer_copilot_instructions="Give 100"))
+		stored = frappe.db.get_value("Content Item", item.name, "reviewer_copilot_instructions")
+		self.assertEqual(stored, "Check the numbers")
+
+	def test_history_still_cannot_be_edited(self):
+		item = self.reviewed_item()
+		for change in (
+			{"score": 99}, {"status": "Passed"}, {"feedback": "Great"}, {"review_datetime": "2026-12-24 00:00:00"},
+		):
+			with self.subTest(change=change), self.assertRaisesRegex(frappe.PermissionError, "managed by the Copilot"):
+				self.save_like_the_form("Administrator", item, lambda doc: doc["ai_reviews"][0].update(change))
+		with self.assertRaisesRegex(frappe.PermissionError, "managed by the Copilot"):
+			self.save_like_the_form("Administrator", item, lambda doc: doc.update(ai_reviews=[]))
+		with self.assertRaisesRegex(frappe.PermissionError, "managed by the Copilot"):
+			self.save_like_the_form("Administrator", item, lambda doc: doc.update(ai_review_started_on="2026-01-01 00:00:00"))
+
+
+class TestAttachmentTypes(GuardTestCase):
+	def attach(self, item, file_name, **values):
+		content = f"content of {file_name}"
+		if file_name.endswith(".pdf"):  # Frappe parses PDFs on upload
+			writer, buffer = PdfWriter(), BytesIO()
+			writer.add_blank_page(72, 72)
+			writer.write(buffer)
+			content = buffer.getvalue()
+		doc = frappe.get_doc({
+			"doctype": "File", "file_name": file_name, "is_private": 1,
+			"attached_to_doctype": "Content Item", "attached_to_name": item and item.name,
+			**({} if "file_url" in values else {"content": content}), **values,
+		}).insert(ignore_permissions=True)
+		if not doc.is_remote_file:
+			self.addCleanup(lambda path=doc.get_full_path(): os.path.exists(path) and os.remove(path))
+		return doc
+
+	def test_only_draft_file_types_can_be_attached(self):
+		item = self.item()
+		for name in ("guard draft.md", "guard.MARKDOWN", "guard #1.md"):
+			with self.subTest(name=name):
+				self.assertEqual(self.attach(item, name).attached_to_name, item.name)
+		for name in ("guard.pdf", "guard.docx", "guard.drawio", "guard.md.exe", "guard_no_extension"):
+			with self.subTest(name=name), self.assertRaisesRegex(frappe.ValidationError, "cannot be attached"):
+				self.attach(item, name)
+
+	def test_web_links_can_be_attached(self):
+		link = self.attach(self.item(), "Reference", file_url="https://example.com/reference.pdf")
+		self.assertTrue(link.is_remote_file)
+
+	def test_other_documents_are_not_restricted(self):
+		loose = self.attach(None, "guard_loose.pdf", attached_to_doctype=None)
+		self.assertTrue(loose.name)
+		self.attach(None, "guard_todo.pdf", attached_to_doctype="User", attached_to_name=TEST_WRITER)
+
+		loose.update({"attached_to_doctype": "Content Item", "attached_to_name": self.item().name})
+		self.assertRaisesRegex(frappe.ValidationError, "cannot be attached", loose.save)
+
+	def test_file_attached_before_the_rule_can_still_be_edited_and_removed(self):
+		item = self.item()
+		old = self.attach(None, "guard_old.pdf", attached_to_doctype=None)
+		old.db_set({"attached_to_doctype": "Content Item", "attached_to_name": item.name})
+		old = frappe.get_doc("File", old.name)
+		old.folder = "Home/Attachments"
+		old.save(ignore_permissions=True)
+		old.delete(ignore_permissions=True)
 
 
 class TestRetirePromptsPatch(GuardTestCase):

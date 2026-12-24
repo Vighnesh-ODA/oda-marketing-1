@@ -12,3 +12,4 @@ oda_marketing.patches.v1_3.harden_marketing_workflows
 oda_marketing.patches.v1_4.retire_editable_prompts
 oda_marketing.patches.v1_5.use_desk_routes
 oda_marketing.patches.v1_6.multiple_industry_domains
+oda_marketing.patches.v1_7.remove_retired_navigation

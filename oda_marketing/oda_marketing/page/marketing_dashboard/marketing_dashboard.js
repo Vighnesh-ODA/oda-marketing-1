@@ -25,18 +25,11 @@ class MarketingOperationsDashboard {
 		this.wrapper = $(page.body);
 		this.charts = {};
 		this.options_loaded = false;
-		this.last_data = null;
 
 		this.setup_header_actions();
 		this.render_layout();
 		this.bind_filter_events();
 		this.fetch_data();
-
-		$(window).off("resize.marketing_dashboard").on("resize.marketing_dashboard", frappe.utils.debounce(() => {
-			if (this.last_data) {
-				this.render_charts(this.last_data);
-			}
-		}, 200));
 	}
 
 	setup_header_actions() {
@@ -311,7 +304,6 @@ class MarketingOperationsDashboard {
 			callback(res) {
 				if (res && res.message) {
 					const data = res.message;
-					me.last_data = data;
 					if (!me.options_loaded) {
 						me.populate_dynamic_options(data);
 						me.options_loaded = true;
@@ -369,6 +361,29 @@ class MarketingOperationsDashboard {
 		this.wrapper.find("#kpi-published").text(kpis.published || 0);
 	}
 
+	// Draws a chart the first time and updates it afterwards. Charts follow the theme and width themselves.
+	draw_chart(id, config) {
+		if (this.charts[id]) {
+			this.charts[id].update(config);
+		} else {
+			this.charts[id] = frappe.ui.chart(this.wrapper.find(`#${id}`), config);
+		}
+	}
+
+	draw_bar_chart(id, labels, values, color, options = {}) {
+		this.draw_chart(id, {
+			type: "bar",
+			data: labels.map((label, i) => ({ label, count: values[i] || 0 })),
+			x: "label",
+			y: "count",
+			xAxis: { type: "category" },
+			seriesConfig: { count: { label: __("Deliverables"), color } },
+			fieldtype: "Int",
+			height: 260,
+			...options
+		});
+	}
+
 	render_charts(data) {
 		// 1. Status Funnel Donut Chart
 		const status_color_map = {
@@ -385,18 +400,15 @@ class MarketingOperationsDashboard {
 		const status_values = Object.values(data.status_distribution || {});
 		const status_colors = status_labels.map(lbl => status_color_map[lbl] || "#6366F1");
 
-		$("#chart-status-funnel").empty();
-		this.charts.status_funnel = new frappe.Chart("#chart-status-funnel", {
-			title: "",
-			data: {
-				labels: status_labels.length ? status_labels : ["None"],
-				datasets: [{ name: __("Deliverables"), values: status_values.length ? status_values : [0] }]
-			},
+		this.draw_chart("chart-status-funnel", {
 			type: "donut",
-			height: 290,
-			colors: status_colors,
-			maxSlices: 8,
-			truncateLegends: 0
+			data: status_labels.map((status, i) => ({ status, count: status_values[i] })).filter(row => row.count),
+			category: "status",
+			value: "count",
+			centerLabel: __("Deliverables"),
+			colors: Object.fromEntries(status_labels.map((status, i) => [status, status_colors[i]])),
+			fieldtype: "Int",
+			height: 290
 		});
 
 		// Responsive custom status pills below the donut chart
@@ -430,48 +442,20 @@ class MarketingOperationsDashboard {
 		const month_labels = monthly_data.map(m => m.month);
 		const month_values = monthly_data.map(m => m.count);
 
-		$("#chart-monthly-cadence").empty();
-		this.charts.monthly_cadence = new frappe.Chart("#chart-monthly-cadence", {
-			title: "",
-			data: {
-				labels: month_labels,
-				datasets: [{ name: __("Deliverables"), values: month_values }]
-			},
-			type: "bar",
-			height: 240,
-			colors: ["#6366F1"]
-		});
+		this.draw_bar_chart("chart-monthly-cadence", month_labels, month_values, "#6366F1");
 
 		// 3. Format Mix Bar Chart
 		const format_labels = Object.keys(data.format_distribution || {});
 		const format_values = Object.values(data.format_distribution || {});
 
-		$("#chart-format-mix").empty();
-		this.charts.format_mix = new frappe.Chart("#chart-format-mix", {
-			title: "",
-			data: {
-				labels: format_labels.length ? format_labels : ["None"],
-				datasets: [{ name: __("Deliverables"), values: format_values.length ? format_values : [0] }]
-			},
-			type: "bar",
-			height: 240,
-			colors: ["#8B5CF6"]
-		});
+		this.draw_bar_chart("chart-format-mix", format_labels, format_values, "#8B5CF6");
 
 		// 4. Industry Domain Breakdown Bar Chart
 		const domain_labels = Object.keys(data.domain_distribution || {});
 		const domain_values = Object.values(data.domain_distribution || {});
 
-		$("#chart-domain-breakdown").empty();
-		this.charts.domain_breakdown = new frappe.Chart("#chart-domain-breakdown", {
-			title: "",
-			data: {
-				labels: domain_labels.length ? domain_labels : ["None"],
-				datasets: [{ name: __("Deliverables"), values: domain_values.length ? domain_values : [0] }]
-			},
-			type: "bar",
-			height: 240,
-			colors: ["#0EA5E9"]
+		this.draw_bar_chart("chart-domain-breakdown", domain_labels, domain_values, "#0EA5E9", {
+			horizontal: true // room for long domain names
 		});
 	}
 }

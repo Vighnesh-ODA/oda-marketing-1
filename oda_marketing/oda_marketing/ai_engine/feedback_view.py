@@ -17,6 +17,8 @@ ALLOWED_TAGS = {
     "table", "tbody", "td", "th", "thead", "tr", "ul",
 }
 RATIONALE = "Evaluator Rationale"
+# A rationale up to this length is shown first, as the summary. Longer ones are collapsed at the end.
+MAX_SUMMARY_CHARS = 600
 # Sections written by the app, with the heading and tone shown in the form
 SECTIONS = {
     "Key Strengths Identified": ("Strengths", "green"),
@@ -74,7 +76,13 @@ def build_report(feedback, score=None, verdict=None):
         text = "\n".join(lines).strip()
         if text:
             title, tone = SECTIONS.get(name, ("", "gray"))
-            rendered.append({"title": title, "tone": tone, "html": markdown_to_safe_html(text)})
+            section = {"title": title, "tone": tone, "html": markdown_to_safe_html(text), "collapsed": False}
+            if not name.startswith(RATIONALE):
+                rendered.append(section)
+            elif len(text) <= MAX_SUMMARY_CHARS:
+                rendered.insert(0, {**section, "title": "Summary"})
+            else:
+                rendered.append({**section, "collapsed": True})
     return {
         "score": score,
         "verdict": verdict,

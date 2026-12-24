@@ -16,4 +16,6 @@
 7. Run independent test modules in parallel only if they do not write to the same site.
 8. Never log prompts, drafts, keys, endpoints or provider error bodies.
 9. A failed AI call must never produce a score.
-10. After a change, update `.memory/`, `FLOW_DIAGRAM.txt` and the status in `GAPS.md`.
+10. Outside developer mode Frappe caches form scripts (`content_item.js`) in Redis. After changing
+    one, tell the user to run `bench migrate` or `bench clear-cache`; a restart is not enough.
+11. After a change, update `.memory/`, `FLOW_DIAGRAM.txt` and the status in `GAPS.md`.

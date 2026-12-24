@@ -10,7 +10,8 @@
 * **Planned-State Privacy:** Non-leads (`assigned_to` and `reviewer_technical`) cannot view deliverables in `Planned` state. Items only become visible once moved to `Briefed` or `In Progress`.
 * **Anti-Self-Review Rule:** `assigned_to` and `reviewer_technical` cannot be the same user. If a `Marketing Lead` is listed as `assigned_to`, their lead authority on that document is revoked—they act strictly as a Writer and cannot approve their own item.
 * **Attachment & Note Locking:** Writers cannot modify attachments (`content_file_1`, `content_file_2`, `content_file_3`) or `notes` except in `In Progress` and `In Revision`. `EDITABLE_FIELDS` in `content_item.py` is the single source for these rules.
-* **Attachment File Format Restrictions:** Attachment fields (`content_file_1`, `content_file_2`, `content_file_3`) strictly accept **Markdown (.md, .markdown)**, **Images (.png, .svg, .jpeg, .jpg, .webp, .gif)**, or **Web URLs (http/https)**. PDF, DOCX, and other binary formats are restricted.
+* **Revision Notes:** `In Review` to `In Revision` needs notes given in the current round, on every route (form, list, Kanban, API). `stamp_revision_notes` tracks this in the hidden `revision_notes_given_on`; the form asks for them in the Request Changes popup.
+* **Attachment File Format Restrictions:** Attachment fields (`content_file_1`, `content_file_2`, `content_file_3`) strictly accept **Markdown (.md, .markdown)**, **Images (.png, .svg, .jpeg, .jpg, .webp, .gif)**, or **Web URLs (http/https)**. PDF, DOCX, and other binary formats are restricted. The same rule covers every File attached to a Content Item (sidebar, drag and drop, API) through the `File` validate hook in `file_security.py`; keep its list in sync with `ALLOWED_FILE_TYPES` in `content_item.js`.
 * **Due Date Lock:** Due Date is restricted to Marketing Leads. Content Writers cannot edit or update `due_date`.
 
 ## 3. Frappe Workflow Invariants

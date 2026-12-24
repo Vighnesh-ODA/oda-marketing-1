@@ -28,7 +28,8 @@ class TestReportParts(unittest.TestCase):
 			actionable_feedback="## What to fix\n1. **Rewrite** it.\n\n#### Key Strengths Identified:\nmore",
 		))
 		report = build_report(build_feedback_markdown(result, 80, style_status="missing"), 18, "Revision Required")
-		self.assertEqual([s["title"] for s in report["sections"]], [title for title, _tone in SECTIONS.values()])
+		*others, _rationale = [title for title, _tone in SECTIONS.values()]
+		self.assertEqual([s["title"] for s in report["sections"]], ["Summary", *others])
 		self.assertEqual([s["value"] for s in report["sub_scores"]], [22, 28, 12])
 		self.assertEqual(report["threshold"], 80)
 		html = "".join(s["html"] for s in report["sections"])
@@ -36,6 +37,11 @@ class TestReportParts(unittest.TestCase):
 			self.assertIn(part, html)
 		for source in ("**", "####", "REJECT"):
 			self.assertNotIn(source, html)
+
+	def test_long_rationale_of_an_older_review_is_collapsed_at_the_end(self):
+		result = EvaluationResult(**_payload(key_strengths=["Clear"], actionable_feedback="Long text. " * 100))
+		sections = build_report(build_feedback_markdown(result, 80))["sections"]
+		self.assertEqual([(s["title"], s["collapsed"]) for s in sections], [("Strengths", False), ("Detailed Feedback", True)])
 
 	def test_unknown_text_is_kept(self):
 		self.assertIsNone(build_report("  "))

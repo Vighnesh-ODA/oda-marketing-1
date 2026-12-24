@@ -30,7 +30,11 @@ AI call path: `trigger_ai_copilot` / `trigger_reviewer_copilot` -> `runner.enque
 - `Content Item.industry_domains` is a Table MultiSelect (child `Content Item Domain`); the old single
   `industry_domain` column is unused. Child rows have their own permission query hook.
 - Copilot reports are stored as Markdown (`build_feedback_markdown`) and shown through
-  `ai_engine/feedback_view.py`, which parses and sanitises them. Change headings in both places.
+  `ai_engine/feedback_view.py`, which parses and sanitises them. Change headings in both places. A short rationale is shown first as
+  the summary; a long one (older reviews) is collapsed. Length limits and the rule to ignore links
+  and images are in `prompts/base.md`, so Leads can edit them.
+- `Dockerfile` and `compose.yaml` use `frappe/build` and `frappe/base` tags. Built assets sit outside the
+  `sites` volume and are symlinked in. `setup-site` creates or migrates the site on each start.
 - Icons are Lucide names (`calendar`), never octicons. Desk routes start with `/desk`.
 - The app menu is shipped as standard files: `oda_marketing/oda_marketing/sidebar/` and `oda_marketing/dock/`.
   Frappe 16.68 ignores `Workspace Sidebar`. Bump `modified` in a JSON file or migrate skips it.
