@@ -1,0 +1,70 @@
+# Runs on every pull request, and when main, stage or a version branch changes.
+# "tests" must pass. "checks" only reports for now: remove both continue-on-error lines
+# once the existing lint and security-rule findings are cleared.
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main, stage, "version-*"]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  FRAPPE_VERSION: v16.68.0
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Lint and formatting
+        continue-on-error: true
+        # Same ruff version as .pre-commit-config.yaml
+        run: |
+          uvx ruff@0.14.10 check --output-format github . || failed=1
+          uvx ruff@0.14.10 format --check . || failed=1
+          exit ${failed:-0}
+      - name: Frappe security rules
+        continue-on-error: true
+        run: |
+          git clone -q --depth 1 https://github.com/frappe/semgrep-rules /tmp/semgrep-rules
+          uvx semgrep --metrics=off --error --config /tmp/semgrep-rules/rules oda_marketing
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      mariadb:
+        image: mariadb:11.8
+        env: { MARIADB_ROOT_PASSWORD: root }
+        ports: ["3306:3306"]
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-retries=20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: oda_marketing }
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install a bench
+        run: |
+          sudo apt-get update && sudo apt-get install -y mariadb-client libmariadb-dev pkg-config
+          mkdir -p bench/apps bench/sites/assets bench/logs && cd bench
+          git clone -q --depth 1 -b $FRAPPE_VERSION https://github.com/frappe/frappe apps/frappe
+          mv ../oda_marketing apps/oda_marketing
+          uv venv -q --python 3.14 --seed env
+          uv pip install -q --python env/bin/python -e apps/frappe -e apps/oda_marketing
+          (cd apps/frappe && yarn install --frozen-lockfile)
+          printf 'frappe\noda_marketing\n' > sites/apps.txt
+          echo '{"db_host":"127.0.0.1","redis_cache":"redis://127.0.0.1:6379","redis_queue":"redis://127.0.0.1:6379","redis_socketio":"redis://127.0.0.1:6379","allow_tests":true}' > sites/common_site_config.json
+      # No AI key is set: the tests use a stand-in for the AI provider and cost nothing.
+      - name: Run the tests
+        working-directory: bench/sites
+        run: |
+          frappe() { ../env/bin/python -m frappe.utils.bench_helper frappe "$@"; }
+          frappe new-site ci.test --db-root-username root --db-root-password root --admin-password admin --mariadb-user-host-login-scope=% --install-app oda_marketing
+          frappe --site ci.test run-tests --app oda_marketing

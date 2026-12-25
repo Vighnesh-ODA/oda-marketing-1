@@ -72,6 +72,9 @@ Run the app suite:
 bench --site marketing.localhost run-tests --app oda_marketing
 ```
 
+GitHub runs the same suite on every pull request and on each change to `main`, `stage` or a `version-*` branch
+(`.github/workflows/ci.yml`). It also reports lint and security-rule findings, which do not fail the run yet.
+
 Focused modules:
 
 ```bash
@@ -88,7 +91,9 @@ site-wide deletes or explicit commits to test setup.
 
 ## Documentation
 
-- [Architecture and operational workflow](./app-architecture-and-flow.md)
+- [How the app works, in plain language](./app-architecture-and-flow.md)
+- [Setup options and AI token use](./setup-options-guide.md)
+- [Technical reference](./technical-reference.md)
 - [State and AI flow diagram](./FLOW_DIAGRAM.txt)
 - [Dashboard guide](./MARKETING_DASHBOARD_GUIDE.md)
 - [Development guide](./development-guide.md)

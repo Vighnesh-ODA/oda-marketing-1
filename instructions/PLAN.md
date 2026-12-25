@@ -4,7 +4,7 @@ Status on 2026-12-23, branch `feature/audit-fixes-and-ai-prompts`. Gap IDs refer
 
 | Phase | Status |
 |---|---|
-| 0 | Done except CI and `main` (left alone on request) |
+| 0 | Done except `main` (left alone on request); CI lint and security checks only report for now |
 | 1, 2, 3, 4 | Done |
 | 5 | Built; needs real ODA posts added as ODA Style Reference records (D5) |
 | 6 | Not started; needs a search provider and scope (D3, D4) |

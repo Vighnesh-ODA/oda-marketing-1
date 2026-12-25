@@ -6,7 +6,8 @@ when a gap is fixed.
 
 **Status, 2026-12-23, branch `feature/audit-fixes-and-ai-prompts` (uncommitted):** G1, G3-G16 and G18-G21
 and G23 are fixed. Still open: G2 (`main`, left alone on request; README now installs from `stage`),
-G17 (tests added, no CI), and G24. G22 is fixed too (dead `desktop.py`/`config` files removed).
+and G24. G17: tests added, and `.github/workflows/ci.yml` runs them; its lint and security-rule checks
+only report until the existing findings are cleared. G22 is fixed too (dead `desktop.py`/`config` files removed).
 The tables describe the state before the fixes.
 
 ## P0: broken now

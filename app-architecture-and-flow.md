@@ -1,112 +1,142 @@
-# ODA Marketing — Architecture and Operations
+# How ODA Marketing works
 
-This app targets Frappe Framework 16. The DocType JSON and Python validation are the
-source of truth; client scripts improve usability but are not the authorization
-boundary.
+ODA Marketing tracks every piece of marketing content, from the first idea to the published
+link. Each piece is called a **Content Item**. It has one writer, one reviewer, a due date and
+a current stage, so anyone involved can see what happens next and who has to do it.
 
-## Data model
+An optional AI assistant, the **Copilot**, can review drafts and suggest improvements. It only
+gives advice. People make every decision.
 
-| DocType | Purpose and key data |
+## Who does what
+
+| Person | What they do |
 |---|---|
-| **Content Item** | Deliverable, format, description, industry domains (one or more), calendar, planned publish date, due date, assigned writer, technical reviewer, files/notes, workflow state, risk status, AI status/results, and audit history. |
-| **Content Calendar** | Named date range with `Active` or `Inactive` status. |
-| **Content Item Option** | Active `Format` or `Industry Domain` choices; a Format may name a default publisher. |
-| **Content Item AI Review** | Child history row containing review type, timestamp, score, outcome, feedback, system prompt, and prompt version. |
-| **ODA Style Reference** | Human-written ODA posts used as style examples in blog reviews. Leads only. |
-| **Marketing Settings** | Single DocType for email templates, publisher, SLA/business-hours settings, provider configuration, passing threshold, and per-role review limits. |
-| **Env Variable** | AES-encrypted provider secret/endpoint values. Reads are permission-checked; arbitrary process environment variables are not returned. |
+| **Marketing Lead** | Plans content, assigns the writer and reviewer, sets dates and manages settings. Sees everything. |
+| **Writer** | Writes the draft and updates it after feedback. |
+| **Reviewer** | Checks the draft, then approves it or asks for changes. |
+| **Publisher** | Puts approved content live and records its link. |
 
-`Content Item` maintains both `workflow_state` and `status`; validation synchronizes
-them. The `risk_flag` choices are `On track`, `At risk`, and `Late`. The AI status
-choices are `Not Started`, `Queued`, `In Progress`, `Completed`, and `Failed`.
+Writer and reviewer are chosen separately for each item, so the same person can write one piece
+and review another. Nobody can approve or publish an item they are writing, not even a Lead.
 
-## Roles and permissions
+Writers and reviewers see only the items assigned to them, and only after the brief is issued.
+Publishers see items once they are approved.
 
-The only custom app role is **Marketing Lead**. Do not create Writer or Reviewer
-database roles. The app resolves a user's document-level role from
-`assigned_to` and `reviewer_technical`.
-
-| Actor | Access |
-|---|---|
-| Administrator, System Manager, Marketing Lead | Manage all Content Items and configuration; perform lead workflow actions. An assigned Lead is treated as the writer on that item for self-review/publishing checks. |
-| Assigned writer (`Desk User`) | Read/write the assigned item after it leaves `Planned`; edit draft files and notes only in `In Progress` and `In Revision`; cannot edit core metadata/due date, review the same item, or publish it. |
-| Assigned reviewer (`Desk User`) | Read/write the assigned item after it leaves `Planned`; write review feedback in `In Review` and give the reviewer Copilot instructions when running it; cannot edit writer drafts or review metadata. |
-| Format publisher | Read/write items of the configured format only in `Approved` or `Published`; may set the published URL and publish an approved item unless they are its assigned writer. The default publisher has the same access for every format, not Lead access. |
-| Other users | No document access. `Planned` items are private to leads. |
-
-DocType permissions provide the baseline; permission-query and document-permission
-hooks enforce assignment and Planned-state privacy. Workflow transitions use real
-roles (`Marketing Lead`, `System Manager`, and `Desk User`); server validation
-narrows Desk User actions to the assigned participant or configured publisher.
-
-## Workflow
+## The journey of a content item
 
 ```text
-Planned --Issue Brief--> Briefed --Start Work--> In Progress
-  In Progress --Submit for Review--> In Review
-  In Review --Request Changes--> In Revision --Resubmit Draft--> In Progress
-  In Review --Approve--> Approved --Publish--> Published
+Planned → Briefed → In Progress → In Review → Approved → Published
+                         ↑            ↓
+                         └─ In Revision (changes requested)
 ```
 
-- A Lead issues the brief; the assigned writer starts work and uploads the draft.
-- Submission requires a primary draft. The reviewer approves or supplies revision
-  feedback; the writer resubmits to `In Progress`.
-- Publishing requires a live URL. Workflow validation also rejects writer self-review
-  and writer self-publication.
-- Due date must be on or before the planned publish date. `brief_accepted_on` is
-  stamped when work starts.
-- Workflow email templates and Frappe Notification Logs are triggered when the
-  state changes. Recipients are the assigned writer, reviewer, or selected publisher
-  appropriate to that state.
+| Stage | What it means | What happens next |
+|---|---|---|
+| **Planned** | The Lead is preparing the item. Only Leads can see it. | The Lead clicks **Issue Brief**. |
+| **Briefed** | The writer has been told about the work. | The writer clicks **Start Work**. |
+| **In Progress** | The writer is working on the draft. | The writer attaches the draft and clicks **Submit for Review**. |
+| **In Review** | The reviewer is checking the draft. The writer can't edit it now. | The reviewer clicks **Approve** or **Request Changes**. |
+| **In Revision** | The reviewer has asked for changes. | The writer updates the draft and clicks **Resubmit Draft**. The item returns to In Progress, and the writer submits it for review again. |
+| **Approved** | The content is ready to go live. | The publisher or a Lead adds the live link and clicks **Publish**. |
+| **Published** | The content is live. | Nothing. The work is complete. |
 
-## SLA and scheduled work
+A Lead can also move an item forward on someone's behalf.
 
-`hooks.py` registers an hourly SLA job and stale-Copilot recovery job.
+### When changes are requested
 
-- Overdue detection uses the site's configured date/time. Open items with `due_date`
-  before today are marked `Late` when automatic flagging is enabled. Resolved or no
-  longer overdue items have a stale `Late` flag cleared.
-- Due-date reminders use configured/default and item-level offsets. Reminders and
-  overdue email are sent only during the configured business-hours window
-  (`start <= hour < end`) and are deduplicated by date.
-- Overdue and reminder emails are sent to the assigned writer and reviewer.
-- An AI job still `Queued` or `In Progress` after 30 minutes is marked `Failed`,
-  its job token is invalidated, and the requester is notified so the user can retry.
+The reviewer must explain what to change before the item goes back to the writer. A popup asks
+for these notes every time, and the writer sees them in the **Feedback & Revisions** section of
+the item. The form shows the notes from the latest round.
 
-## AI Copilot
+### What can be attached
 
-The writer trigger is available in `Briefed`, `In Progress`, or `In Revision`; the
-reviewer trigger is available only in `In Review`. Both server endpoints check
-document read permission, assignment/lead identity, Markdown attachment, feature
-enablement, and the role-specific review limit.
+Drafts and supporting files can be Markdown documents (`.md`), images or web links. Other
+files, such as PDF and Word, are refused.
+
+## The AI Copilot
+
+The Copilot reads a draft and returns a short report with:
+
+- an overall score, and whether it reaches the pass mark (80% unless a Lead changes it)
+- scores for technical accuracy, clarity and structure
+- a short summary, the main strengths and the most important improvements
+
+**Who can use it:** the writer before submitting, and the reviewer during review. The reviewer
+can add instructions, such as "check the figures in section 2". Writers and reviewers each see
+only their own report, while Leads see both.
+
+**What to know:**
+
+- A low score doesn't block an item, and a high score doesn't approve it.
+- It needs a Markdown draft. It ignores links and images inside the draft.
+- Each item allows 2 writer reviews and 2 reviewer reviews unless a Lead changes the limits.
+- The draft is sent to the AI provider chosen in the settings.
+- Leads can change the Copilot's instructions in the app, and the next review uses them.
+- Leads can add published ODA posts as examples. Blog drafts are then also checked against
+  ODA's style and tone.
+
+## Notifications and deadlines
+
+| When | Who is told |
+|---|---|
+| The brief is issued | Writer |
+| A draft is submitted for review | Reviewer |
+| Changes are requested | Writer |
+| An item is approved | Publisher, with the writer copied on the email |
+| An item is published | Writer |
+| The due date is near, or has passed | Writer and reviewer, by email |
+
+Stage changes also appear under the bell icon in the app. Emails go out only if a Lead has
+turned them on. Reminder and overdue emails are sent during business hours, 9 AM to 7 PM by
+default.
+
+If overdue flagging is turned on, unfinished items past their due date are marked **Late**.
+
+## Planning and reporting
+
+- **Content calendars** group items by campaign or period.
+- **Industry domains** show which markets an item is for. An item can have more than one.
+- **Import** creates many planned items at once from an Excel or CSV file.
+- **The Kanban board** shows items as cards, arranged by stage.
+- **The Marketing Dashboard**, for Leads only, shows how many items are at each stage, what is
+  planned each month, and the mix of formats and domains. It can be filtered by calendar, year,
+  month and format. An item with two domains counts in both, so the domain bars can add up to
+  more than the total.
+
+## What Leads can change in the app
+
+These need no developer or new release:
+
+- email notifications, reminders and business hours
+- the default publisher, and a publisher for each format
+- content formats and industry domains
+- whether the Copilot is on, its pass mark and its review limits
+- the Copilot's instructions and ODA style examples
+
+## How the parts fit together
 
 ```text
-Client action -> validate and enqueue after commit -> Queued
-  -> In Progress -> versioned prompt (+ style references) -> evaluator
-  -> save score/feedback/history -> realtime completion -> form reload
+People, in a web browser
+        ↓
+ODA Marketing app  →  Email (notifications and reminders)
+        ↓          →  AI provider (Copilot reviews, if turned on)
+Database and files (items, drafts, feedback, settings)
 ```
 
-The runner uses the `long` queue with a 600-second job timeout. Provider requests
-use bounded retries/timeouts and both `Authorization: Bearer <key>` and `api-key`
-headers. System prompts are Copilot Prompt records, edited by Leads in the Desk;
-`ai_engine/prompts/` holds the built-in defaults and the fixed guard text. Each review stores its prompt version.
-Evaluation failures are explicitly marked `Failed`. A missing key or endpoint fails the review;
-it never falls back to another vendor. Successful results are stored
-in the role-scoped feedback/history. Scores use the configured passing threshold
-but are informational only: they never approve, reject, or transition a workflow.
+The app runs on Frappe, a platform for business applications. It can be packaged so that the
+same version runs on any server. Installing a new version keeps the content, settings and any
+Copilot instructions a Lead has edited.
 
-## Dashboard, imports, and migrations
+## What's new in December 2026
 
-- `/desk/marketing-dashboard` is lead-only and filters on calendar, year/month,
-  format, domain, and risk. Metrics use SQL aggregates rather than loading every
-  Content Item into Python.
-- CSV/XLSX imports create `Planned` Content Items. Uploads must resolve to a Frappe
-  File under site storage and stay within the configured size limit.
-- The app provides a custom dashboard and Kanban board; no custom report module is
-  required for the pipeline metrics.
-- `patches.txt` contains forward-only data migrations. Fixture setup creates
-  missing defaults and preserves existing custom workflows, templates, prompts,
-  dashboards, boards, and sidebars.
+- Reviewers must give notes when they request changes.
+- Copilot reports are shorter, easier to read and ignore links and images in drafts.
+- Leads can edit the Copilot's instructions in the app.
+- Blogs have their own review criteria and an optional ODA style check.
+- An item can have several industry domains.
+- Unsupported file types are refused wherever they are uploaded.
+- The dashboard has updated charts, and the app has a new menu with icons.
+- Two errors that stopped people saving or resubmitting reviewed items are fixed.
 
-Operational testing and deployment notes are in the [development guide](./development-guide.md)
-and [testing memory](./.memory/TESTING_AND_TROUBLESHOOTING.md).
+Developers and administrators can find the details in the
+[technical reference](./technical-reference.md).
